@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.72] - 2026-11-19
+
+RC.72: Fix folder-app zip install not extracting on update.
+
+- Add is_folder_app field to InstalledRepo state (src/core/state.rs)
+- WebUI post_app sets is_folder_app=true for folder adds (src/webui/routes.rs)
+- update.rs checks e.is_folder_app first, falls back to install_path.is_file()
+  for backwards compatibility (2 detection sites)
+- install.rs install_from_file/install_from_url set is_folder_app=true since
+  extracted archives land in a folder directory
+- cargo check --all-targets clean
+- cargo test --release: 63/63 pass
+
 ## [v3.0.72] - 2026-11-19
 
 Stable release consolidating all RC.61–RC.71 changes.
