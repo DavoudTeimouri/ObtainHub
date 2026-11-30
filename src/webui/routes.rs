@@ -1185,7 +1185,12 @@ pub async fn update_app(
 
         let sm = state_manager.lock().await;
         let is_folder_app = sm.get_installed(&repo_clone)
-            .map(|e| PathBuf::from(&e.install_path).is_file())
+            .map(|e| {
+                // Explicit flag takes precedence; fall back to install_path
+                // being a file for backwards compatibility with old state.
+                e.is_folder_app
+                    || PathBuf::from(&e.install_path).is_file()
+            })
             .unwrap_or(false);
         drop(sm);
 

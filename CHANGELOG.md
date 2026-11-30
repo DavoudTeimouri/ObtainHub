@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.73] - 2026-11-30
+
+RC.73: Fix WebUI folder-app update detection (missed third site).
+
+- src/webui/routes.rs: update_app now checks e.is_folder_app first at the
+  WebUI update detection site (same pattern as src/commands/update.rs).
+  Without this, WebUI-initiated updates for folder apps (after link-repo)
+  took the installer path and never extracted zip archives.
+- cargo check --all-targets clean
+
 ## [v3.0.72-rc.72] - 2026-11-19
 
 RC.72: Fix folder-app zip install not extracting on update.
