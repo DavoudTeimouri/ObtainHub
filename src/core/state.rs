@@ -47,6 +47,11 @@ pub struct InstalledRepo {
     /// Latest version from GitHub releases (set by `ohub check`)
     #[serde(default)]
     pub latest_version: Option<String>,
+    /// True when this app was added as a local folder (zip/portable extracts in place).
+    /// Without this flag, updates would treat zip/portable apps as installer-mode
+    /// and never extract the archive.
+    #[serde(default)]
+    pub is_folder_app: bool,
 }
 
 pub struct StateManager {

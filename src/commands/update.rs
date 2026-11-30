@@ -255,7 +255,12 @@ pub async fn execute(args: UpdateArgs, config: &ConfigManager, state: &mut State
                 // may distribute as zip/portable archives, not just .exe/.msi installers.
                 let is_folder_app = state
                     .get_installed(repo_name)
-                    .map(|e| PathBuf::from(&e.install_path).is_file())
+                    .map(|e| {
+                        // Explicit flag takes precedence; fall back to install_path
+                        // being a file for backwards compatibility with old state.
+                        e.is_folder_app
+                            || PathBuf::from(&e.install_path).is_file()
+                    })
                     .unwrap_or(false);
                 let installer_only = !is_folder_app;
                 let selected_asset = if let Some(asset_name) = &args.asset {
@@ -521,7 +526,12 @@ pub(crate) async fn install_release(
     // Check if this is a folder-added app (existing install_path is a file/exe)
     let is_folder_app = state
         .get_installed(repo)
-        .map(|e| PathBuf::from(&e.install_path).is_file())
+        .map(|e| {
+            // Explicit flag takes precedence; fall back to install_path
+            // being a file for backwards compatibility with old state.
+            e.is_folder_app
+                || PathBuf::from(&e.install_path).is_file()
+        })
         .unwrap_or(false);
 
     if is_folder_app {

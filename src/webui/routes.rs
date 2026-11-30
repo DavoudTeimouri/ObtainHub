@@ -382,6 +382,7 @@ pub async fn post_app(
             dependencies: Vec::new(),
             is_dependency: false,
             uninstaller: None,
+            is_folder_app: true,
             ..Default::default()
         };
         state_manager.add_installed(installed);
