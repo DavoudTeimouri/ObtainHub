@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.75] - 2026-12-02
+
+RC.75: Fix clippy needless_update in folder-app state write.
+
+- Remove redundant ..Default::default() from both InstalledRepo literals
+  in install_folder_app (all fields specified explicitly)
+- cargo check --all-targets clean, cargo test --release: 65/65 pass
+
 ## [v3.0.72-rc.74] - 2026-12-02
 
 RC.74: Fix review defects in folder-app update handling.
