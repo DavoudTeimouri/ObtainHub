@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.76] - 2026-12-02
+
+RC.76: Add CHANGELOG section for rc.75 (missing release-body section).
+
+- CHANGELOG.md: add `## [v3.0.72-rc.75]` section so the GitHub release
+  workflow can extract the release body.
+- No code changes; rc.75 code already verified (65/65 tests, clippy clean)
+
 ## [v3.0.72-rc.75] - 2026-12-02
 
 RC.75: Fix clippy needless_update in folder-app state write.
