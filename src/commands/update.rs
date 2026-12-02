@@ -684,7 +684,6 @@ pub(crate) async fn install_folder_app(
                     update_available: e.update_available,
                     latest_version: e.latest_version,
                     is_folder_app: true,
-                    ..Default::default()
                 })
                 .unwrap_or_else(|| crate::core::state::InstalledRepo {
                     repo: repo.to_string(),
@@ -702,7 +701,6 @@ pub(crate) async fn install_folder_app(
                     update_available: false,
                     latest_version: None,
                     is_folder_app: true,
-                    ..Default::default()
                 });
             state.add_installed(new_repo.clone());
             state.save()?;
