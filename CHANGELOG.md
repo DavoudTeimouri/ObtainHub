@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.74] - 2026-12-02
+
+RC.74: Fix review defects in folder-app update handling.
+
+- src/commands/update.rs: install_folder_app now preserves is_folder_app=true
+  (and metadata, dependencies, uninstaller) across updates instead of
+  Default::default() erasing the flag after one update.
+- src/commands/update.rs: add safe_join() zip-slip guard to
+  extract_zip_to_folder; malicious archive entries can no longer write
+  outside the install directory.
+- src/commands/update.rs: add regression tests for zip-slip refusal and
+  safe_join rejection.
+- src/commands/add.rs: set is_folder_app=true for AddType::Zip and
+  AddType::Folder so CLI-added folder/zip apps detect correctly on update.
+- cargo check --all-targets clean, cargo test --release: 65/65 pass
+
 ## [v3.0.72-rc.73] - 2026-11-30
 
 RC.73: Fix WebUI folder-app update detection (missed third site).

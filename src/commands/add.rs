@@ -149,6 +149,7 @@ pub async fn execute(args: AddArgs, config: &mut ConfigManager, state: &mut Stat
                 previous_install_path: None,
                 dependencies: Vec::new(),
                 is_dependency: false,
+                is_folder_app: true,
                 ..Default::default()
             };
 
@@ -279,6 +280,7 @@ pub async fn execute(args: AddArgs, config: &mut ConfigManager, state: &mut Stat
                     previous_install_path: None,
                     dependencies: Vec::new(),
                     is_dependency: false,
+                    is_folder_app: true,
                     ..Default::default()
                 });
 

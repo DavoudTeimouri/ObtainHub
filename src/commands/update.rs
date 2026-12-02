@@ -647,6 +647,10 @@ pub(crate) async fn install_folder_app(
 
     backup_folder_as_zip(install_dir, &backup_path)?;
 
+    // Capture the existing entry so we can preserve its metadata across the
+    // update (including is_folder_app, dependencies, uninstaller, etc.).
+    let existing = state.get_installed(repo).cloned();
+
     let install_result = install_folder_app_inner(download_path, install_dir);
 
     match install_result {
@@ -662,22 +666,44 @@ pub(crate) async fn install_folder_app(
             let install_path = find_main_exe(install_dir)
                 .unwrap_or_else(|| install_dir.to_path_buf());
 
-            // Update state
-            let new_repo = crate::core::state::InstalledRepo {
-                repo: repo.to_string(),
-                version: crate::core::normalize_version(version),
-                install_path,
-                installed_at: chrono::Utc::now(),
-                updated_at: Some(chrono::Utc::now()),
-                checksum: None,
-                metadata: serde_json::Value::Null,
-                previous_version,
-                previous_install_path: None,
-                dependencies: Vec::new(),
-                is_dependency: false,
-                uninstaller: None,
-                ..Default::default()
-            };
+            // Update state — preserve existing fields and mark this as a folder app.
+            let new_repo = existing
+                .map(|e| crate::core::state::InstalledRepo {
+                    repo: repo.to_string(),
+                    version: crate::core::normalize_version(version),
+                    install_path: install_path.clone(),
+                    installed_at: chrono::Utc::now(),
+                    updated_at: Some(chrono::Utc::now()),
+                    checksum: None,
+                    metadata: e.metadata,
+                    previous_version: e.previous_version,
+                    previous_install_path: e.previous_install_path,
+                    dependencies: e.dependencies,
+                    is_dependency: e.is_dependency,
+                    uninstaller: e.uninstaller,
+                    update_available: e.update_available,
+                    latest_version: e.latest_version,
+                    is_folder_app: true,
+                    ..Default::default()
+                })
+                .unwrap_or_else(|| crate::core::state::InstalledRepo {
+                    repo: repo.to_string(),
+                    version: crate::core::normalize_version(version),
+                    install_path,
+                    installed_at: chrono::Utc::now(),
+                    updated_at: Some(chrono::Utc::now()),
+                    checksum: None,
+                    metadata: serde_json::Value::Null,
+                    previous_version,
+                    previous_install_path: None,
+                    dependencies: Vec::new(),
+                    is_dependency: false,
+                    uninstaller: None,
+                    update_available: false,
+                    latest_version: None,
+                    is_folder_app: true,
+                    ..Default::default()
+                });
             state.add_installed(new_repo.clone());
             state.save()?;
 
@@ -832,6 +858,25 @@ fn extract_tar_gz_to_folder(tar_path: &Path, dest_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Join an archive entry name onto the destination, rejecting any name that
+/// would escape it. Zip entries are attacker-controlled (we download them from
+/// the internet), so `../` traversal must fail closed.
+fn safe_join(dest: &Path, name: &str) -> Result<PathBuf> {
+    let outpath = dest.join(name);
+    let mut normalized = PathBuf::new();
+    for c in outpath.components() {
+        match c {
+            std::path::Component::ParentDir => { normalized.pop(); }
+            std::path::Component::CurDir => {}
+            other => normalized.push(other.as_os_str()),
+        }
+    }
+    if !normalized.starts_with(dest) {
+        anyhow::bail!("Refusing to extract '{}': path escapes install directory", name);
+    }
+    Ok(outpath)
+}
+
 /// Extract a zip archive into a folder. Flattens a single root directory
 /// if the zip contains everything under one top-level folder (e.g. App-1.2.3/...)
 /// so files land directly in dest_dir instead of dest_dir/App-1.2.3/.
@@ -865,9 +910,9 @@ fn extract_zip_to_folder(zip_path: &Path, dest_dir: &Path) -> Result<()> {
             }
             // Strip the single root dir prefix
             let stripped = name.strip_prefix(&format!("{root}/")).unwrap_or(&name);
-            dest_dir.join(stripped)
+            safe_join(dest_dir, stripped)?
         } else {
-            dest_dir.join(name)
+            safe_join(dest_dir, &name)?
         };
 
         if let Some(parent) = out_path.parent() {
@@ -1002,6 +1047,51 @@ mod tests {
 
         assert!(dest.join("top.exe").exists());
         assert!(dest.join("sub/deep.txt").exists());
+    }
+
+    /// A zip containing a path-traversal entry (../evil.txt) must be refused.
+    #[test]
+    fn extract_zip_refuses_path_traversal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+
+        let zip_bytes = {
+            let mut buf = Vec::new();
+            {
+                let mut zip = zip::write::ZipWriter::new(Cursor::new(&mut buf));
+                let opts = zip::write::FileOptions::default();
+                zip.start_file("app.exe", opts).unwrap();
+                zip.write_all(b"exe").unwrap();
+                zip.start_file("../evil.txt", opts).unwrap();
+                zip.write_all(b"pwned").unwrap();
+                zip.finish().unwrap();
+            }
+            buf
+        };
+
+        let zip_path = tmp.path().join("evil.zip");
+        std::fs::write(&zip_path, &zip_bytes).unwrap();
+
+        let result = extract_zip_to_folder(&zip_path, &dest);
+        assert!(
+            result.is_err(),
+            "zip-slip traversal entry should be rejected"
+        );
+        assert!(
+            !tmp.path().join("evil.txt").exists(),
+            "traversal file must not be written outside dest"
+        );
+    }
+
+    /// safe_join must reject names that escape the destination directory.
+    #[test]
+    fn safe_join_rejects_escape() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path();
+        assert!(safe_join(dest, "normal.txt").is_ok());
+        assert!(safe_join(dest, "../escape.txt").is_err());
+        assert!(safe_join(dest, "sub/../../escape.txt").is_err());
     }
 }
 
