@@ -137,6 +137,7 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
     let mut outdated = Vec::new();
     let mut current = Vec::new();
     let mut errors = Vec::new();
+    let mut prerelease_updates = false;
 
     if !args.quiet && !matched.is_empty() {
         println!("Checking {} managed repositories for updates...", matched.len());
@@ -173,22 +174,30 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
             }
             continue;
         }
-        match fetch_latest_release(&repo.repo, token, &retry_config).await {
-            Ok(Some(release)) => {
-                let latest_version = release.tag_name;
+        let current_is_prerelease = repo.version.contains('-');
+
+        let release = if current_is_prerelease {
+            fetch_latest_release_including_prerelease(&repo.repo, token, &retry_config).await?
+        } else {
+            fetch_latest_release(&repo.repo, token, &retry_config).await?
+        };
+
+        match release {
+            Some(rls) => {
+                let latest_version = rls.tag_name;
                 if crate::core::normalize_version(&latest_version) != crate::core::normalize_version(&repo.version) {
                     outdated.push((repo.repo.clone(), repo.version.clone(), latest_version));
+                    if current_is_prerelease {
+                        prerelease_updates = true;
+                    }
                 } else {
                     current.push(repo.repo.clone());
                 }
             }
-            Ok(None) => {
+            None => {
                 if !args.quiet {
                     errors.push((repo.repo.clone(), "No releases found on GitHub".to_string()));
                 }
-            }
-            Err(e) => {
-                errors.push((repo.repo.clone(), e.to_string()));
             }
         }
     }
@@ -605,22 +614,30 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
                 continue;
             }
             already_checked.insert(repo.repo.clone());
-            match fetch_latest_release(&repo.repo, token, &retry_config).await {
-                Ok(Some(release)) => {
-                    let latest_version = release.tag_name;
+            let current_is_prerelease = repo.version.contains('-');
+
+            let release = if current_is_prerelease {
+                fetch_latest_release_including_prerelease(&repo.repo, token, &retry_config).await?
+            } else {
+                fetch_latest_release(&repo.repo, token, &retry_config).await?
+            };
+
+            match release {
+                Some(rls) => {
+                    let latest_version = rls.tag_name;
                     if crate::core::normalize_version(&latest_version) != crate::core::normalize_version(&repo.version) {
                         outdated.push((repo.repo.clone(), repo.version.clone(), latest_version));
+                        if current_is_prerelease {
+                            prerelease_updates = true;
+                        }
                     } else {
                         current.push(repo.repo.clone());
                     }
                 }
-                Ok(None) => {
+                None => {
                     if !args.quiet {
                         errors.push((repo.repo.clone(), "No releases found on GitHub".to_string()));
                     }
-                }
-                Err(e) => {
-                    errors.push((repo.repo.clone(), e.to_string()));
                 }
             }
         }
@@ -739,7 +756,7 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
         if proceed {
             let update_args = crate::cli::UpdateArgs {
                 repo: None,
-                prerelease: args.prerelease,
+                prerelease: args.prerelease || prerelease_updates,
                 dry_run: false,
                 force: false,
                 skip_deps: false,
@@ -888,6 +905,32 @@ async fn fetch_latest_release(repo: &str, token: Option<&str>, _retry_config: &R
             tarball_url: release.tarball_url,
         })),
         None => Ok(None),
+    }
+}
+
+/// Like `fetch_latest_release` but includes pre-releases. `releases/latest`
+/// excludes pre-releases, so list all and take the newest. Used when the
+/// currently installed version is itself a pre-release so prerelease users
+/// track newer prerelease candidates.
+async fn fetch_latest_release_including_prerelease(repo: &str, token: Option<&str>, _retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
+    match crate::core::registries::Registry::GitHub(
+        crate::core::registries::GitHubRegistry::new(),
+    ).fetch_latest_release_including_prerelease(repo, token).await {
+        Ok(release) => Ok(Some(GitHubRelease {
+            tag_name: release.tag_name,
+            name: release.name,
+            prerelease: release.prerelease,
+            draft: release.draft,
+            assets: release.assets.into_iter().map(|a| GitHubAsset {
+                name: a.name,
+                browser_download_url: a.browser_download_url,
+                size: a.size,
+                content_type: a.content_type,
+            }).collect(),
+            zipball_url: release.zipball_url,
+            tarball_url: release.tarball_url,
+        })),
+        Err(e) => Err(e),
     }
 }
 

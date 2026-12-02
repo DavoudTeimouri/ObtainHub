@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.77] - 2026-12-02
+
+RC.77: Fix ohub check not detecting new prerelease versions.
+
+- src/commands/check.rs: when the installed version is a prerelease
+  (contains "-"), check uses fetch_latest_release_including_prerelease so
+  prerelease users see newer rc candidates instead of only stable releases
+- src/commands/check.rs: when check offers to update, it now propagates
+  prerelease=true to the update flow if any outdated app is a prerelease
+- src/commands/check.rs: added fetch_latest_release_including_prerelease
+  helper that lists all GitHub releases and takes the newest
+- cargo check --all-targets clean, cargo test --release: 65/65 pass
+
 ## [v3.0.72-rc.76] - 2026-12-02
 
 RC.76: Add CHANGELOG section for rc.75 (missing release-body section).
