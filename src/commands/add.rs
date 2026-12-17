@@ -268,8 +268,27 @@ pub async fn execute(args: AddArgs, config: &mut ConfigManager, state: &mut Stat
                     })
                 };
 
+                // Build a unique repo key: use parent dir + exe name to avoid
+                // collisions when two folders have the same exe name.
+                let repo_key = if let Some(parent) = path.parent() {
+                    let parent_name = parent.file_name()
+                        .map(|s| s.to_string_lossy().to_string())
+                        .unwrap_or_else(|| "unknown".to_string());
+                    format!("{}/{}", parent_name, exe_name)
+                } else {
+                    exe_name.clone()
+                };
+                // Check for collision with existing repo key
+                if state.get_installed(&repo_key).is_some() {
+                    anyhow::bail!(
+                        "App '{}' is already managed. A different app with the same name already exists. \
+                         Remove it first with 'ohub remove {}' or use --name to give this one a unique name.",
+                        repo_key, repo_key
+                    );
+                }
+
                 added_repos.push(crate::core::state::InstalledRepo {
-                    repo: exe_name.clone(),
+                    repo: repo_key.clone(),
                     version: read_exe_version(path).unwrap_or_else(|| "unknown".to_string()),
                     install_path: path.to_path_buf(),
                     installed_at: file_time(path),
