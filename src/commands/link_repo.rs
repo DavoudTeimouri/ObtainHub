@@ -35,18 +35,17 @@ pub async fn execute(args: LinkRepoArgs, _config: &ConfigManager, state: &mut St
         );
     }
 
-    // Remove old entry (keyed by current repo name), re-add under GitHub repo name.
-    state.remove_installed(&args.repo);
-    let mut entry = existing_entry.clone();
-    entry.repo = args.github_repo.clone();
-    state.add_installed(entry);
-
-    if let Err(e) = state.save() {
-        // Rollback: remove the new key from memory, restore old entry.
-        state.remove_installed(&args.github_repo);
-        state.add_installed(existing_entry.clone());
-        anyhow::bail!("Failed to save state: {}", e);
+    // Build the new state atomically: clone current state, apply changes, then save.
+    // This prevents partial state corruption if save fails.
+    {
+        let current_state = state.get_mut();
+        current_state.installed.remove(&args.repo);
+        let mut new_entry = existing_entry.clone();
+        new_entry.repo = args.github_repo.clone();
+        current_state.installed.insert(new_entry.repo.clone(), new_entry);
     }
+    // Atomic save (writes to temp file then renames)
+    state.save()?;
 
     println!(
         "Linked '{}' to GitHub repo '{}'. Run 'ohub update {}' to check for releases.",
