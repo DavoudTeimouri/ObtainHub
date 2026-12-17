@@ -363,7 +363,20 @@ async fn install_dependencies(
         };
         // Boxed because installing a dependency calls back into execute -
         // an async fn that recurses needs a boxed future.
-        Box::pin(execute(dep_args, config, state, retry_config, None)).await?;
+        if let Err(e) = Box::pin(execute(dep_args, config, state, retry_config, None)).await {
+            // Rollback: remove newly-installed dependencies from state to avoid
+            // orphaned packages when the main app install fails. We only remove
+            // from state (not full uninstall) since the dependency files may
+            // already exist and shouldn't be deleted blindly.
+            for dep in deps {
+                if state.get_installed(dep).is_some() {
+                    eprintln!("Rolling back dependency {} due to main install failure", dep);
+                    state.remove_installed(dep);
+                }
+            }
+            let _ = state.save();
+            return Err(e);
+        }
 
         // Mark the dependency so `ohub uninstall` will not remove it on its
         // own - it belongs to the app that declared it.
