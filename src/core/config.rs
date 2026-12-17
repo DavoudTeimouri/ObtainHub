@@ -301,7 +301,11 @@ impl ConfigManager {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        std::fs::write(path, content)?;
+        // Atomic write: write to temp file in same directory, then rename.
+        // Prevents corruption if power loss or crash occurs during write.
+        let tmp_path = path.with_extension("tmp");
+        std::fs::write(&tmp_path, content)?;
+        std::fs::rename(&tmp_path, path)?;
         Ok(())
     }
     
