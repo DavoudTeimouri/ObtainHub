@@ -488,12 +488,23 @@ pub(crate) async fn install_release(
         )
         .await?;
 
-        if let Some(expected) = expected_hash {
-            let bytes = std::fs::read(&download_path)?;
-            let actual = crate::core::assets::calculate_sha256_bytes(&bytes);
-            if !expected.eq_ignore_ascii_case(&actual) {
-                let _ = std::fs::remove_file(&download_path);
-                return Err(anyhow::anyhow!("Checksum mismatch for {}", asset.name));
+        if config_data.verify_checksums {
+            match expected_hash {
+                Some(expected) => {
+                    let bytes = std::fs::read(&download_path)?;
+                    let actual = crate::core::assets::calculate_sha256_bytes(&bytes);
+                    if !expected.eq_ignore_ascii_case(&actual) {
+                        let _ = std::fs::remove_file(&download_path);
+                        return Err(anyhow::anyhow!("Checksum mismatch for {}", asset.name));
+                    }
+                }
+                None => {
+                    let _ = std::fs::remove_file(&download_path);
+                    return Err(anyhow::anyhow!(
+                        "Checksum verification enabled but no checksum available for {}",
+                        asset.name
+                    ));
+                }
             }
         }
     }
