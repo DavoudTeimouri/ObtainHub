@@ -100,28 +100,9 @@ pub async fn execute(args: InstallArgs, config: &ConfigManager, state_manager: &
     
     // Determine version to install
     let release = if let Some(version) = &args.version {
-        match registry.fetch_release_by_tag(package_name, version, token).await {
-            Ok(release) => release,
-            Err(e) => {
-                // Fallback: use GitHub search to find candidates
-                if args.yes {
-                    return Err(e.context(format!("Failed to find release for '{}'", package_name)));
-                }
-                let candidates = search_github_repos(package_name, token, config).await?;
-                if candidates.is_empty() {
-                    return Err(e.context(format!("No candidate repositories found for '{}'", package_name)));
-                }
-                let theme = dialoguer::theme::ColorfulTheme::default();
-                let repo_names: Vec<String> = candidates.to_vec();
-                let choice = dialoguer::Select::with_theme(&theme)
-                    .with_prompt(format!("Repository '{}' not found. Did you mean?", package_name))
-                    .items(&repo_names)
-                    .default(0)
-                    .interact()?;
-                let selected_repo = &repo_names[choice];
-                registry.fetch_latest_release(selected_repo, token).await?
-            }
-        }
+        // Specific version requested: fetch it directly. Do NOT fall back to
+        // search — that would silently install a different repository.
+        registry.fetch_release_by_tag(package_name, version, token).await?
     } else if args.prerelease {
             match registry.fetch_latest_release_including_prerelease(package_name, token).await {
                 Ok(release) => release,
