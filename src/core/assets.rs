@@ -10,7 +10,37 @@ pub fn calculate_sha256_bytes(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
-/// Extract archive bytes to destination directory with zip-slip protection
+/// Join dest with a path component, rejecting traversal (../, absolute, etc.)
+fn safe_join(dest: &Path, entry_path: &Path) -> Result<PathBuf> {
+    let mut normalized = PathBuf::new();
+    let mut depth = 0;
+    for c in entry_path.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                if depth == 0 {
+                    anyhow::bail!("Refusing parent traversal escaping install directory: {}", entry_path.display());
+                }
+                depth -= 1;
+                normalized.pop();
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::RootDir => { anyhow::bail!("Refusing absolute path: {}", entry_path.display()); }
+            std::path::Component::Prefix(_) => { anyhow::bail!("Refusing prefixed path: {}", entry_path.display()); }
+            other => {
+                depth += 1;
+                normalized.push(other.as_os_str());
+            }
+        }
+    }
+    // Build final path and verify it stays under dest
+    let final_path = dest.join(&normalized);
+    if !final_path.starts_with(dest) {
+        anyhow::bail!("Refusing path escaping install directory: {}", entry_path.display());
+    }
+    Ok(final_path)
+}
+
+/// Extract archive bytes to destination directory with zip-slip/tar-slip protection
 pub fn extract_archive(name: &str, bytes: &[u8], dest: &Path) -> Result<()> {
     let name_lower = name.to_lowercase();
 
@@ -36,20 +66,7 @@ fn extract_zip(bytes: &[u8], dest: &Path) -> Result<()> {
     let mut archive = zip::ZipArchive::new(cursor)?;
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let outpath = dest.join(file.name());
-
-        // Zip-slip guard: reject entries that escape dest
-        let mut normalized = PathBuf::new();
-        for c in outpath.components() {
-            match c {
-                std::path::Component::ParentDir => { normalized.pop(); }
-                std::path::Component::CurDir => {}
-                other => normalized.push(other.as_os_str()),
-            }
-        }
-        if !normalized.starts_with(dest) {
-            anyhow::bail!("Refusing to extract '{}': path escapes install directory", file.name());
-        }
+        let outpath = safe_join(dest, Path::new(file.name()))?;
 
         if file.name().ends_with('/') {
             std::fs::create_dir_all(&outpath)?;
@@ -68,8 +85,7 @@ fn extract_tar_gz(bytes: &[u8], dest: &Path) -> Result<()> {
     let cursor = std::io::Cursor::new(bytes);
     let decoder = flate2::read::GzDecoder::new(cursor);
     let mut archive = tar::Archive::new(decoder);
-    archive.unpack(dest)?;
-    Ok(())
+    extract_tar_safely(&mut archive, dest)
 }
 
 fn extract_tar_xz(bytes: &[u8], dest: &Path) -> Result<()> {
@@ -84,10 +100,60 @@ fn extract_tar_xz(bytes: &[u8], dest: &Path) -> Result<()> {
     writer.flush()?;
     drop(writer);
 
-    // Now extract the tar file
+    // Now extract the tar file with path validation
     let tar_file = std::fs::File::open(&temp_tar)?;
     let mut archive = tar::Archive::new(tar_file);
-    archive.unpack(dest)?;
+    extract_tar_safely(&mut archive, dest)
+}
 
+/// Extract tar entries with path traversal protection
+fn extract_tar_safely(archive: &mut tar::Archive<impl std::io::Read>, dest: &Path) -> Result<()> {
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?;
+        let outpath = safe_join(dest, &path)?;
+
+        if entry.header().entry_type().is_dir() {
+            std::fs::create_dir_all(&outpath)?;
+        } else {
+            if let Some(parent) = outpath.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            entry.unpack(outpath)?;
+        }
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use tar::{Builder, Header};
+    use flate2::write::GzEncoder;
+    use flate2::Compression;
+
+    #[test]
+    fn safe_join_rejects_absolute_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path();
+        let result = safe_join(dest, Path::new("/etc/passwd"));
+        assert!(result.is_err(), "absolute path must be rejected");
+    }
+
+    #[test]
+    fn safe_join_rejects_parent_traversal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path();
+        let result = safe_join(dest, Path::new("../evil.txt"));
+        assert!(result.is_err(), "parent traversal must be rejected");
+    }
+
+    #[test]
+    fn safe_join_allows_normal_path() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path();
+        let result = safe_join(dest, Path::new("normal.txt"));
+        assert!(result.is_ok(), "normal path should be allowed");
+    }
 }
