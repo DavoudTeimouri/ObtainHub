@@ -19,10 +19,25 @@ const REPO_NAME: &str = "ObtainHub";
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // Public key for verifying release signatures (base64 encoded Ed25519 public key)
-// This should be set at build time from a secure source
+// This MUST be set at build time from a secure source (via RELEASE_PUBLIC_KEY_B64 env var).
+// If not set, signature verification will fail fast at runtime.
 static RELEASE_PUBLIC_KEY_B64: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+/// Initialize the public key from environment. Must be called at startup.
+fn init_public_key() -> Result<()> {
+    let key = std::env::var("RELEASE_PUBLIC_KEY_B64")
+        .context("RELEASE_PUBLIC_KEY_B64 environment variable must be set at build time")?;
+    if key.trim().is_empty() {
+        anyhow::bail!("RELEASE_PUBLIC_KEY_B64 must not be empty");
+    }
+    RELEASE_PUBLIC_KEY_B64.set(key).ok(); // Only first call wins
+    Ok(())
+}
+
 pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &StateManager, retry_config: &RetryConfig) -> Result<()> {
+    // Initialize public key from environment (required for signature verification)
+    init_public_key()?;
+
     // Stop the WebUI server if it's running, so the binary can be replaced.
     // Skip when called in check-only mode (from WebUI "check for updates")
     // to avoid killing the WebUI server itself.
@@ -295,7 +310,7 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
         }
     }
 
-    // Verify Ed25519 signature if available
+    // Verify Ed25519 signature if available (MANDATORY when key is configured)
     let sig_asset_name = format!("{}.sig", asset_name);
     if let Some(sig_asset) = assets.iter().find(|a| a["name"].as_str() == Some(&sig_asset_name)) {
         if let Some(sig_url) = sig_asset["browser_download_url"].as_str() {
@@ -310,11 +325,17 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
                 println!("Signature verified.");
             }
         }
-    } else if !args.skip_signature && !args.quiet {
-        // Releases publish SHA256SUMS but not .sig files. The checksum above
-        // already pins the download to the release, so a missing signature is
-        // a warning, not a hard failure.
-        println!("Note: no signature asset published; checksum verification is the integrity check.");
+    } else if !args.skip_signature {
+        // When RELEASE_PUBLIC_KEY_B64 is set, signatures are mandatory.
+        // If the release doesn't publish a .sig file, fail closed to prevent
+        // supply-chain attacks where a compromised release omits signatures.
+        let _ = fs::remove_file(&download_path);
+        anyhow::bail!(
+            "Refusing to self-update: {} publishes no .sig signature asset. \
+             Signature verification is mandatory when RELEASE_PUBLIC_KEY_B64 is configured. \
+             Use --skip-signature to bypass (not recommended for production).",
+            asset_name
+        );
     }
 
     // Handle installer assets (.exe, .msi) vs portable zip
