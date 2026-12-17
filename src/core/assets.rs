@@ -128,10 +128,6 @@ fn extract_tar_safely(archive: &mut tar::Archive<impl std::io::Read>, dest: &Pat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use tar::{Builder, Header};
-    use flate2::write::GzEncoder;
-    use flate2::Compression;
 
     #[test]
     fn safe_join_rejects_absolute_path() {
@@ -155,5 +151,51 @@ mod tests {
         let dest = tmp.path();
         let result = safe_join(dest, Path::new("normal.txt"));
         assert!(result.is_ok(), "normal path should be allowed");
+    }
+
+    #[test]
+    fn tar_gz_rejects_traversal_entry() {
+        use flate2::read::GzDecoder;
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+        use std::io::Write;
+
+        // Manually craft tar bytes with a malicious entry (tar crate rejects ../ when building)
+        // Tar header: 512 bytes, file name at offset 0 (100 bytes)
+        let mut tar_bytes = vec![0u8; 1024]; // 2 blocks: header + content
+
+        // Write file name "../evil.txt" into header (offset 0)
+        let name = b"../evil.txt";
+        tar_bytes[..name.len()].copy_from_slice(name);
+
+        // Set file mode to regular file (offset 100, octal "0000644\0")
+        tar_bytes[100..108].copy_from_slice(b"0000644\0");
+        // Set owner/group to 0 (offset 108, 8 bytes)
+        tar_bytes[108..116].copy_from_slice(b"0000000\0");
+        // Set size to 4 (offset 124, 12 bytes, octal "00000000004\0")
+        tar_bytes[124..136].copy_from_slice(b"00000000004\0");
+        // Set mtime to 0 (offset 136, 12 bytes)
+        tar_bytes[136..148].copy_from_slice(b"00000000000\0");
+        // Set checksum to spaces (offset 148, 8 bytes) - tar crate will validate this
+        tar_bytes[148..156].copy_from_slice(b"        ");
+        // Set typeflag to '0' (regular file, offset 156)
+        tar_bytes[156] = b'0';
+        // Write "evil" into content block (offset 512)
+        tar_bytes[512..516].copy_from_slice(b"evil");
+
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&tar_bytes).unwrap();
+        let gz_bytes = encoder.finish().unwrap();
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("dest");
+        std::fs::create_dir_all(&dest).unwrap();
+
+        let cursor = std::io::Cursor::new(gz_bytes);
+        let decoder = GzDecoder::new(cursor);
+        let mut archive = tar::Archive::new(decoder);
+        let result = extract_tar_safely(&mut archive, &dest);
+        assert!(result.is_err(), "tar.gz with parent traversal must be rejected");
+        assert!(!tmp.path().join("evil.txt").exists(), "no file written outside dest");
     }
 }
