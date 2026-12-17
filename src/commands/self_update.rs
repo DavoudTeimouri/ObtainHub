@@ -356,7 +356,11 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
         fs::copy(download_path, &staged_installer)
             .context("Failed to stage installer for restart")?;
         let script_path = exe_dir.join("ohub-update-restart.ps1");
+        // Properly escape paths for PowerShell single-quoted strings:
+        // Single quotes must be doubled. Double quotes inside single-quoted strings
+        // need no escaping (PowerShell treats them literally).
         let staged_ps = staged_installer.to_string_lossy().replace("'", "''");
+        let exe_ps = current_exe.to_string_lossy().replace("'", "''");
         let install_line = if ext == "msi" {
             format!(
                 "Start-Process msiexec.exe -ArgumentList '/i \"{}\" /qn /norestart' -Verb RunAs -Wait",
@@ -378,7 +382,7 @@ Start-Process '{exe}'
 "#,
             install_line = install_line,
             staged = staged_ps,
-            exe = current_exe.to_string_lossy().replace("'", "''"),
+            exe = exe_ps,
         );
         fs::write(&script_path, script)
             .context("Failed to write update restart script")?;
@@ -534,11 +538,22 @@ Start-Process '{exe}'
     // Get current executable path
     let current_exe = env::current_exe().context("Failed to get current executable path")?;
     
-    // Atomic replace: copy to temp, then rename
+    // Atomic replace: write new binary to temp file, then rename over current_exe.
+    // This ensures that if the copy fails, the original binary is untouched.
     let backup_path = current_exe.with_extension("bak");
+    let new_binary_path = current_exe.with_extension("new");
+    
+    // Copy new binary to temp location first
+    fs::copy(&extracted_binary, &new_binary_path).context("Failed to stage new binary")?;
+    
+    // Keep backup of old binary
     fs::copy(&current_exe, &backup_path).context("Failed to create backup")?;
     
-    fs::copy(&extracted_binary, &current_exe).context("Failed to replace binary")?;
+    // Atomically replace: rename temp to current_exe
+    // On Windows, this may fail if the binary is locked, but we've already
+    // staged the update restart script for that case.
+    fs::rename(&new_binary_path, &current_exe)
+        .context("Failed to replace binary (rename)")?;
     
     // Make executable on Unix
     #[cfg(unix)]
