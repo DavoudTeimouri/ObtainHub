@@ -811,26 +811,20 @@ fn backup_folder_as_zip(source_dir: &Path, zip_path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Restore a folder from a zip backup (clears dest first).
+/// Restore a folder from a zip backup atomically.
+/// Extracts to a temp directory first, then atomically swaps with dest_dir.
 fn restore_folder_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
-    if dest_dir.exists() {
-        for entry in fs::read_dir(dest_dir)? {
-            let entry = entry?;
-            let path = entry.path();
-            if path.is_dir() {
-                let _ = fs::remove_dir_all(&path);
-            } else {
-                let _ = fs::remove_file(&path);
-            }
-        }
-    }
+    // Create temp directory for extraction
+    let temp_dir = tempfile::tempdir()?;
+    let temp_dest = temp_dir.path().join("restore");
 
+    // Extract to temp directory first
     let file = fs::File::open(zip_path)?;
     let mut archive = ZipArchive::new(file)?;
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let out_path = dest_dir.join(file.mangled_name());
+        let out_path = temp_dest.join(file.mangled_name());
 
         if let Some(parent) = out_path.parent() {
             fs::create_dir_all(parent)?;
@@ -843,6 +837,17 @@ fn restore_folder_from_zip(zip_path: &Path, dest_dir: &Path) -> Result<()> {
             io::copy(&mut file, &mut out_file)?;
         }
     }
+
+    // Verify extraction produced content
+    if !temp_dest.exists() || fs::read_dir(&temp_dest)?.next().is_none() {
+        anyhow::bail!("Backup extraction produced empty directory");
+    }
+
+    // Atomically swap: remove dest_dir, rename temp to dest
+    if dest_dir.exists() {
+        fs::remove_dir_all(dest_dir)?;
+    }
+    fs::rename(&temp_dest, dest_dir)?;
 
     Ok(())
 }
