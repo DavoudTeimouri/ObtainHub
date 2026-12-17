@@ -282,6 +282,10 @@ fn download_inner(run: &DownloadRun<'_>) -> anyhow::Result<()> {
             match req.send() {
                 Ok(resp) => {
                     if resp.status_code == 429 || (resp.status_code >= 500 && resp.status_code < 600) {
+                        // Check cancel before sleeping on retry
+                        if cancel.load(Ordering::Relaxed) {
+                            anyhow::bail!("cancelled");
+                        }
                         rate_limit_retries += 1;
                         consecutive_failures += 1;
                         // Always report current progress on retry so the percentage
@@ -316,6 +320,10 @@ fn download_inner(run: &DownloadRun<'_>) -> anyhow::Result<()> {
                     break resp;
                 }
                 Err(e) => {
+                    // Check cancel before sleeping on retry
+                    if cancel.load(Ordering::Relaxed) {
+                        anyhow::bail!("cancelled");
+                    }
                     _chunk_fetch_retries += 1;
                     consecutive_failures += 1;
                     // Always report current progress on retry so the percentage
@@ -423,7 +431,14 @@ fn download_inner(run: &DownloadRun<'_>) -> anyhow::Result<()> {
         }
 
         if total > 0 && start >= total { break; }
-        if resp.status_code == 200 { break; } // server ignored Range: whole body received
+        // Server ignored Range: whole body received. On resume (>0), this would
+        // append the entire file to existing partial content — reject instead.
+        if resp.status_code == 200 {
+            if resume_from > 0 {
+                anyhow::bail!("Server ignored Range header on resume (returned 200 instead of 206) — aborting to avoid corruption");
+            }
+            break;
+        }
     }
 
     file.sync_all().ok();

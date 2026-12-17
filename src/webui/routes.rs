@@ -1141,13 +1141,17 @@ pub async fn update_app(
         // Run the chunked download (updates the registry with progress).
         // Each chunk request has a 30s timeout; retries use exponential backoff.
         // Pass the known asset size to avoid probing.
+        let cancel = {
+            let map = downloads_clone.lock().unwrap();
+            map.get(&job_id_clone).map(|j| j.cancel.clone()).unwrap_or_else(|| Arc::new(AtomicBool::new(false)))
+        };
         crate::webui::downloads::run_download_with_size(
             downloads_clone.clone(),
             job_id_clone.clone(),
             download_url.clone(),
             download_path.clone(),
             token_for_spawn.clone(),
-            Arc::new(AtomicBool::new(false)),
+            cancel,
             None,
             None, // no overall timeout — slow connections can take hours; user cancels via Cancel button
             Some(asset.size), // known asset size from GitHub API
