@@ -54,6 +54,11 @@ const STALL_NOTIFY_THRESHOLD: u32 = 5;
 const INITIAL_BACKOFF_MS: u64 = 1000;
 /// Maximum backoff between empty-chunk retries.
 const MAX_BACKOFF_MS: u64 = 30_000;
+/// Maximum number of retries for rate-limited responses (429/5xx).
+/// Matches GitHub API recommendation of 10 retries max.
+const MAX_RATE_LIMIT_RETRIES: u32 = 10;
+/// Maximum number of retries for network errors and empty chunks.
+const MAX_CHUNK_FETCH_RETRIES: u32 = 10;
 
 /// Extract a safe file name from the requested dest (both path separators),
 /// falling back to the URL's last segment. Only this name is joined onto the
@@ -288,6 +293,12 @@ fn download_inner(run: &DownloadRun<'_>) -> anyhow::Result<()> {
                         }
                         rate_limit_retries += 1;
                         consecutive_failures += 1;
+                        if rate_limit_retries > MAX_RATE_LIMIT_RETRIES {
+                            anyhow::bail!(
+                                "Download failed: exceeded max rate limit retries ({}) for {url}",
+                                MAX_RATE_LIMIT_RETRIES
+                            );
+                        }
                         // Always report current progress on retry so the percentage
                         // doesn't disappear from the WebUI.
                         update_job(registry, id, |j| {
@@ -326,6 +337,12 @@ fn download_inner(run: &DownloadRun<'_>) -> anyhow::Result<()> {
                     }
                     _chunk_fetch_retries += 1;
                     consecutive_failures += 1;
+                    if _chunk_fetch_retries > MAX_CHUNK_FETCH_RETRIES {
+                        anyhow::bail!(
+                            "Download failed: exceeded max chunk fetch retries ({}) for {url}",
+                            MAX_CHUNK_FETCH_RETRIES
+                        );
+                    }
                     // Always report current progress on retry so the percentage
                     // doesn't disappear from the WebUI.
                     update_job(registry, id, |j| {
