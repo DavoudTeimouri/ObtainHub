@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.79] - 2026-12-17
+
+Phase 2 critical logic bug fixes:
+- INSTALL-001: remove version fallback — specific version fetch no longer falls back to GitHub search; fails immediately when requested version not found
+- WEB-001/002/003: WebUI download fixes — cancellation uses job's cancel flag (not new AtomicBool), reject 200 on resume (prevents full body appended to partial), cancel check in retry loops
+- SELF-001/002: self-update fixes — correct PowerShell quoting (single quotes doubled, no backslash escapes), atomic binary replace via temp file + rename
+- STATE-001: atomic link_repo state migration — use get_mut() then atomic save, prevents partial corruption on save failure
+- DEPENDENCY-001: rollback newly-installed deps on main app install failure
+- ADD-003: folder app name collision — use parent dir + exe name as repo key, detect and error on duplicate
+- UPDATE-002: portable exe overwrite — write to temp file first, then atomic rename to avoid corruption
+- UPDATE-003: missing checksum treated as verification success — fail closed when verify_checksums=true but no digest available
+- CHECK-001: fuzzy matching false positives — require word boundary for tracked name as suffix of scanned name
+- CONFIG-001: non-atomic config.toml write — atomic write via temp file + rename
+- RATE-001: download retries unlimited — cap at 10 for rate-limit (429/5xx) and network errors, matches GitHub API
+- cargo test --release: 65/65 pass
+
 ## [v3.0.72-rc.78] - 2026-12-17
 
 Phase 1 security fixes:
