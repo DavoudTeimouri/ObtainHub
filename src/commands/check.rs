@@ -1008,7 +1008,18 @@ fn partition_git_hub_managed(
 
         if let Some(tracked) = tracked.iter().find(|r| {
             let n = r.repo.to_ascii_lowercase();
-            n == name || name.ends_with(&n) || n.ends_with(&name)
+            // Require exact match, or match where the scanned name is a suffix
+            // of the tracked repo (e.g. 'ripgrep' matches 'BurntSushi/ripgrep').
+            // Also allow tracked name as suffix of scanned name ONLY at word
+            // boundary (space or separator) to prevent false positives like
+            // 'GitHub Desktop' matching 'Portable GitHub Desktop'.
+            n == name
+                || n.ends_with(&name)
+                || (name.ends_with(&n) && {
+                    let prefix_len = name.len() - n.len();
+                    let prefix = &name[..prefix_len];
+                    prefix.is_empty() || prefix.ends_with(' ') || prefix.ends_with('-') || prefix.ends_with('_')
+                })
         }) {
             matched.push(crate::core::state::InstalledRepo {
                 repo: tracked.repo.clone(),
