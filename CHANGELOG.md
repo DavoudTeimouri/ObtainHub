@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.80] - 2026-12-17
+
+WebUI and CLI improvements:
+- Issue 1: Version consistency — WebUI /version endpoint uses git describe (tag) instead of Cargo.toml version; doctor uses current_version()
+- Issue 3: Download progress — install_app now uses background job pattern (same as update_app) so downloads appear in Downloads page with progress bars
+- Issue 4: Folder picker — 60s timeout, topmost dialog, spawn_blocking to prevent WebUI blocking
+- Issue 5: Directory usage — new /directory-usage WebUI endpoint + CLI doctor disk space section for install/download/shim dirs
+- Issue 6: WebUI blocking — drop locks before long operations (put_config saves outside lock)
+- Added windows-sys (Win32_Storage_FileSystem) and libc deps for cross-platform disk space
+- cargo test --release: 65/65 pass
+
 ## [v3.0.72-rc.79] - 2026-12-17
 
 Phase 2 critical logic bug fixes:
