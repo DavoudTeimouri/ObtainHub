@@ -219,7 +219,7 @@ pub async fn execute(args: DoctorArgs, config: &ConfigManager, state: &mut State
     
     // Check for updates
     println!("\n6. Version Check");
-    let current_version = env!("CARGO_PKG_VERSION");
+    let current_version = crate::core::current_version();
     println!("   Current version: {}", current_version);
     
     // Summary

@@ -155,62 +155,68 @@ pub async fn put_config(
     State(app_state): State<std::sync::Arc<crate::webui::AppState>>,
     Json(payload): Json<ConfigUpdate>,
 ) -> impl IntoResponse {
-    let mut config_manager = app_state.config_manager.lock().await;
-    let config = config_manager.get_mut();
+    // Clone the config manager handle so we can drop the lock before save.
+    let config_manager = app_state.config_manager.clone();
+    {
+        let mut cm = config_manager.lock().await;
+        let config = cm.get_mut();
 
-    if let Some(v) = payload.install_dir {
-        config.install_dir = std::path::PathBuf::from(v);
-    }
-    if let Some(v) = payload.download_dir {
-        config.download_dir = std::path::PathBuf::from(v);
-    }
-    if let Some(v) = payload.shim_dir {
-        config.shim_dir = std::path::PathBuf::from(v);
-    }
-    if let Some(v) = payload.parallel_downloads {
-        config.parallel_downloads = v;
-    }
-    if let Some(v) = payload.timeout_seconds {
-        config.timeout_seconds = v;
-    }
-    if let Some(v) = payload.update_check_interval_hours {
-        config.update_check_interval_hours = v;
-    }
-    if let Some(v) = payload.auto_cleanup {
-        config.auto_cleanup = v;
-    }
-    if let Some(v) = payload.verify_checksums {
-        config.verify_checksums = v;
-    }
-    if let Some(v) = payload.proxy {
-        config.proxy = v;
-    }
-    if let Some(v) = payload.download_bandwidth_limit {
-        config.download_bandwidth_limit = v;
-    }
-    if let Some(v) = payload.http_retries {
-        config.http_retries = v;
-    }
-    if let Some(v) = payload.http_retry_delay_ms {
-        config.http_retry_delay_ms = v;
-    }
-    if let Some(v) = payload.http_retry_backoff {
-        config.http_retry_backoff = v;
-    }
-    if let Some(v) = payload.schedule_enabled {
-        config.schedule.enabled = v;
-    }
-    if let Some(v) = payload.schedule_interval_hours {
-        config.schedule.interval_hours = v;
-    }
-    if let Some(v) = payload.schedule_notify_on_update {
-        config.schedule.notify_on_update = v;
-    }
-    if let Some(v) = payload.schedule_run_on_startup {
-        config.schedule.run_on_startup = v;
-    }
+        if let Some(v) = payload.install_dir {
+            config.install_dir = std::path::PathBuf::from(v);
+        }
+        if let Some(v) = payload.download_dir {
+            config.download_dir = std::path::PathBuf::from(v);
+        }
+        if let Some(v) = payload.shim_dir {
+            config.shim_dir = std::path::PathBuf::from(v);
+        }
+        if let Some(v) = payload.parallel_downloads {
+            config.parallel_downloads = v;
+        }
+        if let Some(v) = payload.timeout_seconds {
+            config.timeout_seconds = v;
+        }
+        if let Some(v) = payload.update_check_interval_hours {
+            config.update_check_interval_hours = v;
+        }
+        if let Some(v) = payload.auto_cleanup {
+            config.auto_cleanup = v;
+        }
+        if let Some(v) = payload.verify_checksums {
+            config.verify_checksums = v;
+        }
+        if let Some(v) = payload.proxy {
+            config.proxy = v;
+        }
+        if let Some(v) = payload.download_bandwidth_limit {
+            config.download_bandwidth_limit = v;
+        }
+        if let Some(v) = payload.http_retries {
+            config.http_retries = v;
+        }
+        if let Some(v) = payload.http_retry_delay_ms {
+            config.http_retry_delay_ms = v;
+        }
+        if let Some(v) = payload.http_retry_backoff {
+            config.http_retry_backoff = v;
+        }
+        if let Some(v) = payload.schedule_enabled {
+            config.schedule.enabled = v;
+        }
+        if let Some(v) = payload.schedule_interval_hours {
+            config.schedule.interval_hours = v;
+        }
+        if let Some(v) = payload.schedule_notify_on_update {
+            config.schedule.notify_on_update = v;
+        }
+        if let Some(v) = payload.schedule_run_on_startup {
+            config.schedule.run_on_startup = v;
+        }
+    } // lock dropped here
 
-    if let Err(e) = config_manager.save() {
+    // Save outside the lock so other requests aren't blocked.
+    let cm = config_manager.lock().await;
+    if let Err(e) = cm.save() {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
             "error": format!("Failed to save config: {e}")
         }))).into_response();
@@ -834,37 +840,273 @@ fn action_result(result: anyhow::Result<()>) -> axum::response::Response {
 }
 
 /// Install a repository (same engine as `ohub install`). Protected.
+/// Creates a background download job so the frontend can track progress.
 pub async fn install_app(
     State(app_state): State<std::sync::Arc<crate::webui::AppState>>,
     Json(body): Json<AppAction>,
 ) -> impl IntoResponse {
-    let args = crate::cli::InstallArgs {
-        repo: body.repo,
-        version: body.version,
-        tag: None,
-        prerelease: body.prerelease,
-        force: body.force,
-        download_only: false,
-        skip_deps: false,
-        timeout: None,
-        arch: parse_arch(body.arch.as_deref()),
-        yes: true,
-        reset: false,
-        interactive: false,
-        dry_run: false,
-        file: None,
-        url: None,
-        asset: body.asset,
-        dependencies: Vec::new(),
-    };
-    let result = {
+    let repo = body.repo.clone();
+    let asset_name = body.asset.clone();
+    let arch = parse_arch(body.arch.as_deref());
+
+    let (token, download_dir, install_dir) = {
         let cm = app_state.config_manager.lock().await;
-        let rc = crate::utils::retry::RetryConfig::from_config(&cm);
-        let mut sm = app_state.state_manager.lock().await;
-        let custom_path = body.install_path.as_deref().map(std::path::PathBuf::from);
-        crate::commands::install::execute(args, &cm, &mut sm, &rc, custom_path.as_deref()).await
+        let c = cm.get();
+        (cm.github_token(), c.download_dir.clone(), c.install_dir.clone())
     };
-    action_result(result)
+
+    // Fetch release info to determine the asset and download URL
+    let cm_guard = app_state.config_manager.lock().await;
+    let _rc = crate::utils::retry::RetryConfig::from_config(&cm_guard);
+    let token_clone = cm_guard.github_token();
+    drop(cm_guard);
+
+    let registry = crate::core::registries::Registry::GitHub(
+        crate::core::registries::GitHubRegistry::new(),
+    );
+    let registry_release = match crate::core::registries::Registry::fetch_latest_release(&registry, &repo, token_clone.as_deref()).await {
+        Ok(r) => r,
+        Err(e) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({"error": format!("Failed to fetch release for {repo}: {e}")})),
+            ).into_response();
+        }
+    };
+
+    // Convert RegistryRelease -> install::GitHubRelease
+    let release = crate::commands::install::GitHubRelease {
+        tag_name: registry_release.tag_name.clone(),
+        name: registry_release.name.clone(),
+        prerelease: registry_release.prerelease,
+        draft: registry_release.draft,
+        assets: registry_release.assets.into_iter().map(|a| crate::commands::install::GitHubAsset {
+            name: a.name,
+            browser_download_url: a.browser_download_url,
+            size: a.size,
+            content_type: a.content_type,
+        }).collect(),
+        zipball_url: registry_release.zipball_url,
+        tarball_url: registry_release.tarball_url,
+    };
+
+    // Select asset
+    let asset = if let Some(name) = &asset_name {
+        release
+            .assets
+            .iter()
+            .find(|a| a.name == *name)
+            .cloned()
+    } else {
+        match crate::commands::install::select_asset(&release, &arch, None, true) {
+            Ok(a) => Some(a),
+            Err(_) => None,
+        }
+    };
+
+    let asset = match asset {
+        Some(a) => a,
+        None => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"error": "No installable asset found in release"})),
+            )
+                .into_response();
+        }
+    };
+
+    let download_url = asset.browser_download_url.clone();
+    let download_path = download_dir.join(&asset.name);
+    let release_tag_name = release.tag_name.clone();
+    std::fs::create_dir_all(&download_dir).ok();
+    // Remove any stale .part file from a previously interrupted download so
+    // we don't append to it and corrupt the new download.
+    let _ = std::fs::remove_file(download_path.with_extension("part"));
+
+    let job_id = Uuid::new_v4().to_string();
+    let downloads = app_state.downloads.clone();
+
+    let token_for_spawn = token.clone();
+    let job_id_clone = job_id.clone();
+    let repo_clone = repo.clone();
+    let asset_clone = asset.clone();
+    let asset_name_for_response = asset.name.clone();
+    let release_tag_name_clone = release_tag_name.clone();
+
+    // Create the download job in the registry so the frontend can poll progress
+    {
+        let mut map = downloads.lock().unwrap();
+        map.insert(job_id.clone(), crate::webui::downloads::DownloadJob {
+            id: job_id.clone(),
+            url: download_url.clone(),
+            label: asset.name.clone(),
+            dest: download_path.display().to_string(),
+            total: 0,
+            downloaded: 0,
+            status: "starting".to_string(),
+            speed: None,
+            eta: None,
+            error: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        });
+    }
+
+    let downloads_clone = downloads.clone();
+    let state_manager = app_state.state_manager.clone();
+    let config_manager = app_state.config_manager.clone();
+    let install_dir_clone = install_dir.clone();
+    let custom_path = body.install_path.clone();
+
+    tokio::spawn(async move {
+        // --- Download phase ---
+        {
+            let mut map = downloads_clone.lock().unwrap();
+            if let Some(job) = map.get_mut(&job_id_clone) {
+                job.status = "downloading".to_string();
+            }
+        }
+
+        // Run the chunked download (updates the registry with progress).
+        // Each chunk request has a 30s timeout; retries use exponential backoff.
+        // Pass the known asset size to avoid probing.
+        let cancel = {
+            let map = downloads_clone.lock().unwrap();
+            map.get(&job_id_clone).map(|j| j.cancel.clone()).unwrap_or_else(|| Arc::new(AtomicBool::new(false)))
+        };
+        crate::webui::downloads::run_download_with_size(
+            downloads_clone.clone(),
+            job_id_clone.clone(),
+            download_url.clone(),
+            download_path.clone(),
+            token_for_spawn.clone(),
+            cancel,
+            None,
+            None, // no overall timeout — slow connections can take hours; user cancels via Cancel button
+            Some(asset.size), // known asset size from GitHub API
+            0, // resume_from: start from beginning
+        );
+
+        // Check if download succeeded before proceeding to install.
+        let download_ok = {
+            let map = downloads_clone.lock().unwrap();
+            map.get(&job_id_clone).map(|j| j.status == "completed").unwrap_or(false)
+        };
+        if !download_ok {
+            // Download failed; error already recorded in job status.
+            return;
+        }
+
+        // Verify downloaded file size matches expected asset size (catches incomplete downloads)
+        let expected_size = asset.size;
+        let asset_name = asset.name.clone();
+        if expected_size > 0 {
+            let actual_size = std::fs::metadata(&download_path).map(|m| m.len()).unwrap_or(0);
+            if actual_size != expected_size {
+                let err_msg = format!(
+                    "Download failed: {} wrote {} bytes, expected {}",
+                    asset_name, actual_size, expected_size
+                );
+                update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                let mut map = downloads_clone.lock().unwrap();
+                if let Some(job) = map.get_mut(&job_id_clone) {
+                    job.error = Some(err_msg);
+                }
+                return;
+            }
+        }
+
+        // --- Install phase ---
+        {
+            let mut map = downloads_clone.lock().unwrap();
+            if let Some(job) = map.get_mut(&job_id_clone) {
+                job.status = "installing".to_string();
+            }
+        }
+
+        let sm = state_manager.lock().await;
+        let is_folder_app = sm.get_installed(&repo_clone)
+            .map(|e| {
+                // Explicit flag takes precedence; fall back to install_path
+                // being a file for backwards compatibility with old state.
+                e.is_folder_app
+                    || PathBuf::from(&e.install_path).is_file()
+            })
+            .unwrap_or(false);
+        drop(sm);
+
+        let result = if is_folder_app {
+            let mut sm = state_manager.lock().await;
+            // Derive the real install directory from the existing entry's
+            // install_path (folder apps update in place), not config.install_dir/repo.
+            let real_install_dir = sm.get_installed(&repo_clone)
+                .map(|e| {
+                    let entry_path = PathBuf::from(&e.install_path);
+                    if entry_path.is_file() {
+                        entry_path.parent().unwrap_or(&entry_path).to_path_buf()
+                    } else if entry_path.is_dir() {
+                        entry_path
+                    } else {
+                        install_dir_clone.join(&repo_clone)
+                    }
+                })
+                .unwrap_or_else(|| install_dir_clone.join(&repo_clone));
+            crate::commands::update::install_folder_app(
+                &repo_clone,
+                &crate::core::normalize_version(&release_tag_name_clone),
+                &download_path,
+                &real_install_dir,
+                &mut sm,
+                None,
+                true, // quiet
+            ).await
+        } else {
+            let mut sm = state_manager.lock().await;
+            let cm_guard = config_manager.lock().await;
+            let _rc = crate::utils::retry::RetryConfig::from_config(&cm_guard);
+            drop(cm_guard);
+            crate::commands::install::execute(
+                crate::cli::InstallArgs {
+                    repo: repo_clone.clone(),
+                    version: None,
+                    tag: Some(release_tag_name_clone.clone()),
+                    prerelease: false,
+                    force: false,
+                    download_only: false,
+                    skip_deps: false,
+                    timeout: None,
+                    arch,
+                    yes: true,
+                    reset: false,
+                    interactive: false,
+                    dry_run: false,
+                    file: None,
+                    url: None,
+                    asset: Some(asset_clone.name.clone()),
+                    dependencies: Vec::new(),
+                },
+                &*config_manager.lock().await,
+                &mut sm,
+                &_rc,
+                custom_path.as_deref().map(std::path::PathBuf::from).as_deref(),
+            ).await
+        };
+
+        match result {
+            Ok(()) => {
+                update_job_status(&downloads_clone, &job_id_clone, "completed", None);
+            }
+            Err(e) => {
+                update_job_status(&downloads_clone, &job_id_clone, "error", Some(format!("{e:#}")));
+            }
+        }
+    });
+
+    (StatusCode::ACCEPTED, Json(serde_json::json!({
+        "job_id": job_id,
+        "status": "started",
+        "repo": repo,
+        "asset": asset_name_for_response,
+    }))).into_response()
 }
 
 /// List available release assets for a repo, so the user can pick one to install.
@@ -1503,12 +1745,126 @@ pub async fn doctor(
     Json(info)
 }
 
+// ---------- Directory Usage ----------
+
+/// Get disk usage information for configured directories. Public.
+pub async fn directory_usage(
+    State(app_state): State<std::sync::Arc<crate::webui::AppState>>,
+) -> impl IntoResponse {
+    let config_manager = app_state.config_manager.lock().await;
+    let cfg = config_manager.get();
+
+    let get_usage = |path: &std::path::Path| -> serde_json::Value {
+        match path.metadata() {
+            Ok(_meta) => {
+                let (total, free) = get_disk_space(path);
+                serde_json::json!({
+                    "path": path.display().to_string(),
+                    "exists": true,
+                    "total_bytes": total,
+                    "free_bytes": free,
+                    "used_bytes": total.saturating_sub(free),
+                    "total_formatted": format_bytes(total),
+                    "free_formatted": format_bytes(free),
+                    "used_formatted": format_bytes(total.saturating_sub(free)),
+                })
+            }
+            Err(_) => {
+                serde_json::json!({
+                    "path": path.display().to_string(),
+                    "exists": false,
+                    "total_bytes": 0,
+                    "free_bytes": 0,
+                    "used_bytes": 0,
+                    "total_formatted": "0 B",
+                    "free_formatted": "0 B",
+                    "used_formatted": "0 B",
+                })
+            }
+        }
+    };
+
+    let info = serde_json::json!({
+        "install_dir": get_usage(&cfg.install_dir),
+        "download_dir": get_usage(&cfg.download_dir),
+        "shim_dir": get_usage(&cfg.shim_dir),
+    });
+
+    Json(info)
+}
+
+/// Get total and free disk space for a path (Windows).
+#[cfg(windows)]
+fn get_disk_space(path: &std::path::Path) -> (u64, u64) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+
+    let mut free_bytes: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut total_free_bytes: u64 = 0;
+
+    unsafe {
+        if windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free_bytes,
+            &mut total_bytes,
+            &mut total_free_bytes,
+        ) != 0 {
+            return (total_bytes, total_free_bytes);
+        }
+    }
+
+    (0, 0)
+}
+
+/// Get total and free disk space for a path (Unix).
+#[cfg(unix)]
+fn get_disk_space(path: &std::path::Path) -> (u64, u64) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path_c = match CString::new(path.as_os_str().as_bytes()) {
+        Ok(c) => c,
+        Err(_) => return (0, 0),
+    };
+
+    unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path_c.as_ptr(), &mut stat) == 0 {
+            let total = stat.f_blocks * stat.f_frsize;
+            let free = stat.f_bavail * stat.f_frsize;
+            return (total, free);
+        }
+    }
+
+    (0, 0)
+}
+
+/// Format bytes into human-readable string.
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB"];
+    let mut size = bytes as f64;
+    let mut unit_idx = 0;
+
+    while size >= 1024.0 && unit_idx < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit_idx += 1;
+    }
+
+    format!("{:.1} {}", size, UNITS[unit_idx])
+}
+
 // ---------- Version ----------
 
 /// Return the ObtainHub CLI version. Public.
+/// Uses git describe (tag) if available, falls back to Cargo.toml version.
+/// This ensures WebUI, CLI, and installer versions all match the release tag.
 pub async fn version() -> impl IntoResponse {
+    let version = crate::core::current_version();
     Json(serde_json::json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": version,
     }))
 }
 

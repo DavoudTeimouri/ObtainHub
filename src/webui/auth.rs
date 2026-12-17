@@ -17,6 +17,7 @@ const PUBLIC_ROUTES: &[(&str, &[Method])] = &[
     ("/auth/login", &[Method::POST]),
     ("/help", &[Method::GET]),
     ("/version", &[Method::GET]),
+    ("/directory-usage", &[Method::GET]),
 ];
 
 /// Check if the given path and method are publicly accessible.

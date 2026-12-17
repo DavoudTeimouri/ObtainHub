@@ -17,3 +17,12 @@ pub use elevate::{run_installer, run_uninstaller};
 
 /// User-Agent sent with every outbound HTTP request.
 pub const USER_AGENT: &str = concat!("ObtainHub/", env!("CARGO_PKG_VERSION"));
+
+/// Get the current version string. Uses git describe if available (includes tag),
+/// falls back to Cargo.toml version. Ensures CLI, WebUI, and installer versions
+/// all match the release tag.
+pub fn current_version() -> &'static str {
+    option_env!("VERGEN_GIT_DESCRIBE")
+        .unwrap_or(env!("CARGO_PKG_VERSION"))
+        .trim_start_matches('v')
+}
