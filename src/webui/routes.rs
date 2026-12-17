@@ -234,7 +234,15 @@ pub async fn post_github_token(
     let mut config_manager = app_state.config_manager.lock().await;
 
     let stored = crate::core::credentials::store_token(&token).unwrap_or(false);
-    if !stored {
+    if stored {
+        // Credential store succeeded - clear any plaintext token from config
+        // to prevent the token from being exposed in config.toml backups or
+        // accidental pastes.
+        config_manager.get_mut().github_token = None;
+        let _ = config_manager.save();
+    } else {
+        // Credential store unavailable (non-Windows or keyring disabled) -
+        // fall back to config file. This is the only time we write plaintext.
         config_manager.get_mut().github_token = Some(token);
         if let Err(e) = config_manager.save() {
             return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
