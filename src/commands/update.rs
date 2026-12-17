@@ -725,7 +725,11 @@ fn install_folder_app_inner(download_path: &Path, install_dir: &Path) -> Result<
     } else {
         // Copy the downloaded file (exe/portable) into the folder, overwriting
         let dest = install_dir.join(download_path.file_name().unwrap());
-        fs::copy(download_path, &dest)?;
+        // Write to temp file first, then atomic rename to avoid corrupting
+        // existing binary if copy fails midway (disk full, permissions, crash).
+        let temp_dest = dest.with_extension("tmp");
+        fs::copy(download_path, &temp_dest)?;
+        fs::rename(&temp_dest, &dest)?;
         Ok(())
     }
 }
