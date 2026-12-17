@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.78] - 2026-12-17
+
+Phase 1 security fixes:
+- SEC-001: tar path traversal protection (safe_join + extract_tar_safely)
+- SEC-002: signature verification mandatory when key configured, fail fast if unset
+- UPDATE-001: atomic restore from backup zip (extract to temp first, then swap)
+- SEC-003: clear github_token from config.toml when credential store succeeds
+
 ## [v3.0.72-rc.77] - 2026-12-02
 
 RC.77: Fix ohub check not detecting new prerelease versions.
