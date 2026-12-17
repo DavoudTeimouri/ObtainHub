@@ -16,7 +16,7 @@ panic = "abort"
 
 [dependencies]
 # CLI
-clap = { version = "4.5", features = ["derive", "env", "wrap_help"] }
+clap = { version = "4.5", features = ["derive", "env", "wrap_help", "string"] }
 clap_complete = "4.5"
 
 # Async runtime

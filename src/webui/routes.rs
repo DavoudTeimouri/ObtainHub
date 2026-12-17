@@ -877,6 +877,8 @@ pub async fn install_app(
 ) -> impl IntoResponse {
     let repo = body.repo.clone();
     let asset_name = body.asset.clone();
+    let requested_version = body.version.clone();
+    let use_prerelease = body.prerelease;
     let arch = parse_arch(body.arch.as_deref());
 
     let (token, download_dir, install_dir) = {
@@ -894,7 +896,14 @@ pub async fn install_app(
     let registry = crate::core::registries::Registry::GitHub(
         crate::core::registries::GitHubRegistry::new(),
     );
-    let registry_release = match crate::core::registries::Registry::fetch_latest_release(&registry, &repo, token_clone.as_deref()).await {
+    let release_result = if let Some(version) = &requested_version {
+        registry.fetch_release_by_tag(&repo, version, token_clone.as_deref()).await
+    } else if use_prerelease {
+        registry.fetch_latest_release_including_prerelease(&repo, token_clone.as_deref()).await
+    } else {
+        registry.fetch_latest_release(&repo, token_clone.as_deref()).await
+    };
+    let registry_release = match release_result {
         Ok(r) => r,
         Err(e) => {
             return (
@@ -1757,7 +1766,7 @@ pub async fn doctor(
     let config = app_state.config_manager.lock().await;
     let cfg = config.get();
     let info = serde_json::json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::core::current_version(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
         "install_dir": cfg.install_dir.display().to_string(),

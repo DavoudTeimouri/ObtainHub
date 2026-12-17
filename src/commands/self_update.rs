@@ -16,7 +16,6 @@ use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 
 const REPO_OWNER: &str = "DavoudTeimouri";
 const REPO_NAME: &str = "ObtainHub";
-const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // Public key for verifying release signatures (base64 encoded Ed25519 public key)
 // This MUST be set at build time from a secure source (via RELEASE_PUBLIC_KEY_B64 env var).
@@ -47,7 +46,8 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
 
     info!("Checking for self-update");
 
-    let current_version = Version::parse(CURRENT_VERSION)?;
+    let current_version_str = crate::core::current_version();
+    let current_version = Version::parse(current_version_str)?;
 
     // Fetch latest release from GitHub with retry.
     // With --prerelease, list all releases (includes pre-releases) and take
@@ -125,7 +125,7 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
 
                     if tags_array.is_empty() {
                         // No releases or tags at all - return empty release
-                        return Ok(serde_json::json!({"tag_name": CURRENT_VERSION, "assets": []}));
+                        return Ok(serde_json::json!({"tag_name": current_version_str, "assets": []}));
                     }
 
                     // Use the first tag as the latest
@@ -171,7 +171,7 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
 
     if latest_version <= current_version && !args.force {
         if !args.quiet {
-            println!("Already at latest version ({}). Use --force to reinstall.", CURRENT_VERSION);
+            println!("Already at latest version ({}). Use --force to reinstall.", current_version_str);
         }
         return Ok(());
     }
@@ -179,14 +179,14 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
     if args.check_only {
         if args.json {
             let output = serde_json::json!({
-                "current_version": CURRENT_VERSION,
+                "current_version": current_version_str,
                 "latest_version": latest_version_str,
                 "update_available": latest_version > current_version,
                 "prerelease": !latest_version.pre.is_empty(),
             });
             println!("{}", serde_json::to_string(&output)?);
         } else if !args.quiet {
-            println!("Update available: {} -> {}", CURRENT_VERSION, latest_version_str);
+            println!("Update available: {} -> {}", current_version_str, latest_version_str);
         }
         return Ok(());
     }

@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.72-rc.81] - 2026-12-17
+
+Version consistency fix:
+- `ohub --version` now reports the git tag (e.g. `3.0.72-rc.81`) instead of the base Cargo.toml version (`3.0.72`)
+- Self-update version comparison uses the same git-tag version as the CLI and WebUI
+- WebUI `/doctor` and backup metadata use the same version source
+- WebUI install preserves `version` and `prerelease` request fields when selecting a release
+- Added clap `string` feature so runtime git-tag versions can override clap's compile-time version
+- Verified: `./target/release/ohub --version` prints `ObtainHub CLI 3.0.72-rc.80` before tagging
+- cargo test --release: 65/65 pass
+
 ## [v3.0.72-rc.80] - 2026-12-17
 
 WebUI and CLI improvements:

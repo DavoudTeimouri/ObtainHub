@@ -91,7 +91,7 @@ pub async fn execute(args: AppsArgs, config: &ConfigManager, _state: &StateManag
 
                     let metadata = serde_json::json!({
                         "version": "1.0",
-                        "ohub_version": env!("CARGO_PKG_VERSION"),
+                        "ohub_version": crate::core::current_version(),
                         "created": chrono::Utc::now().to_rfc3339(),
                         "type": "apps_backup",
                         "apps": app_names,

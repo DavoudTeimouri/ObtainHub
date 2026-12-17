@@ -159,7 +159,7 @@ fn create_backup(backup_path: &PathBuf, include_downloads: bool) -> Result<()> {
     let metadata = serde_json::json!({
         "created_at": chrono::Utc::now().to_rfc3339(),
         "version": "1.0",
-        "ohub_version": env!("CARGO_PKG_VERSION"),
+        "ohub_version": crate::core::current_version(),
         "includes_downloads": include_downloads,
     });
     let meta_path = tmpdir_path.join("metadata.json");

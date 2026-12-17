@@ -1,6 +1,6 @@
 #![allow(unknown_lints, clippy::manual_ok_err, clippy::manual_is_multiple_of)]
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches};
 use crate::cli::{Cli, Commands};
 use crate::core::{config, state, logger};
 use anyhow::{Context, Result};
@@ -42,7 +42,23 @@ fn write_pid_file(pid_file: &std::path::Path) {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let cli = Cli::parse();
+    // Override the compile-time Cargo.toml version with the git tag when
+    // available so `ohub --version` matches the released artifact.
+    let version = crate::core::current_version();
+    let short_version = format!("ObtainHub CLI {version}");
+    let long_version = format!(
+        "{version}\nA Windows app installer and manager, driven by GitHub releases.\n\nRepository:  {repo}\nLicense:     {license}\nAuthor:      {authors}\nPlatform:    Windows 10+ (x86_64)\nBuilt:       {built}\nRust:        {rustc}\n\nDocs:        https://github.com/DavoudTeimouri/ObtainHub#readme\nInstall:     ObtainHub-Setup.exe (or ObtainHub.msi for managed machines)\nEvery command has examples: ohub <command> --help",
+        version = version,
+        repo = env!("CARGO_PKG_REPOSITORY"),
+        license = env!("CARGO_PKG_LICENSE"),
+        authors = env!("CARGO_PKG_AUTHORS"),
+        built = env!("VERGEN_BUILD_TIMESTAMP"),
+        rustc = env!("VERGEN_RUSTC_SEMVER"),
+    );
+    let mut cmd = Cli::command();
+    cmd = cmd.version(short_version).long_version(long_version);
+    let matches = cmd.get_matches();
+    let cli = Cli::from_arg_matches(&matches)?;
 
     // Initialize logging. `--verbose` turns the level up to debug.
     logger::init(cli.verbose)?;
