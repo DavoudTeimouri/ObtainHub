@@ -217,8 +217,29 @@ pub async fn execute(args: DoctorArgs, config: &ConfigManager, state: &mut State
         println!("   ⚠ Shim directory not on PATH: {}", shim_dir.display());
     }
     
+    // Check disk space for configured directories
+    println!("\n6. Disk Space");
+    let disk_dirs = [
+        ("Install", cfg.install_dir.clone()),
+        ("Download", cfg.download_dir.clone()),
+        ("Shim", cfg.shim_dir.clone()),
+    ];
+    for (label, dir) in disk_dirs {
+        let (total, free) = get_disk_space(&dir);
+        let used = total.saturating_sub(free);
+        let pct = if total > 0 { (used as f64 / total as f64 * 100.0) as u64 } else { 0 };
+        println!(
+            "   {} directory: {} used / {} total ({}% used, {} free)",
+            label,
+            format_bytes(used),
+            format_bytes(total),
+            pct,
+            format_bytes(free)
+        );
+    }
+
     // Check for updates
-    println!("\n6. Version Check");
+    println!("\n7. Version Check");
     let current_version = crate::core::current_version();
     println!("   Current version: {}", current_version);
     
@@ -249,4 +270,67 @@ pub async fn execute(args: DoctorArgs, config: &ConfigManager, state: &mut State
     }
 
     Ok(())
+}
+
+/// Get total and free disk space for a path (Windows).
+#[cfg(windows)]
+fn get_disk_space(path: &std::path::Path) -> (u64, u64) {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+
+    let mut free_bytes: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut total_free_bytes: u64 = 0;
+
+    unsafe {
+        if windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free_bytes,
+            &mut total_bytes,
+            &mut total_free_bytes,
+        ) != 0 {
+            return (total_bytes, total_free_bytes);
+        }
+    }
+
+    (0, 0)
+}
+
+/// Get total and free disk space for a path (Unix).
+#[cfg(unix)]
+fn get_disk_space(path: &std::path::Path) -> (u64, u64) {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let path_c = match CString::new(path.as_os_str().as_bytes()) {
+        Ok(c) => c,
+        Err(_) => return (0, 0),
+    };
+
+    unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path_c.as_ptr(), &mut stat) == 0 {
+            let total = stat.f_blocks * stat.f_frsize;
+            let free = stat.f_bavail * stat.f_frsize;
+            return (total, free);
+        }
+    }
+
+    (0, 0)
+}
+
+/// Format bytes into human-readable string.
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: &[&str] = &["B", "KB", "MB", "GB", "TB"];
+    let mut size = bytes as f64;
+    let mut unit_idx = 0;
+
+    while size >= 1024.0 && unit_idx < UNITS.len() - 1 {
+        size /= 1024.0;
+        unit_idx += 1;
+    }
+
+    format!("{:.1} {}", size, UNITS[unit_idx])
 }

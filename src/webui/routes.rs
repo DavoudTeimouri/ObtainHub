@@ -746,7 +746,8 @@ async fn fetch_latest_release_published_at(
 
 /// Open a native folder picker dialog and return the selected path.
 /// Used for Install Dir / Download Dir / Shim Dir "Open and select" buttons.
-/// Windows only.
+/// Windows only. Runs the PowerShell dialog with a timeout to prevent
+/// indefinite blocking if the dialog appears behind other windows.
 pub async fn browse_folder(
     State(_app_state): State<std::sync::Arc<crate::webui::AppState>>,
     Json(_body): Json<serde_json::Value>,
@@ -758,16 +759,35 @@ pub async fn browse_folder(
         )
             .into_response();
     }
+
+    // Use a timeout to prevent the dialog from blocking forever if it appears
+    // behind other windows. The dialog is also set to be topmost so it appears
+    // above the browser.
     let script = r#"
 Add-Type -AssemblyName System.Windows.Forms
 $fb = New-Object System.Windows.Forms.FolderBrowserDialog
 $fb.Description = "Select a folder"
 $fb.ShowNewFolderButton = $true
-$result = $fb.ShowDialog()
+$fb.RootFolder = [System.Environment+SpecialFolder]::MyComputer
+
+# Create a hidden form to own the dialog and keep it on top
+$form = New-Object System.Windows.Forms.Form
+$form.TopMost = $true
+$form.ShowInTaskbar = $false
+$form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
+$form.Show()
+$form.Hide()
+
+$result = $fb.ShowDialog($form)
 if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $fb.SelectedPath } else { exit 1 }
 "#;
-    match run_ps(script) {
-        PsResult::Ok(path) => {
+
+    // Run with a 60-second timeout to prevent indefinite blocking
+    let timeout = std::time::Duration::from_secs(60);
+    match tokio::time::timeout(timeout, tokio::task::spawn_blocking(move || {
+        run_ps(script)
+    })).await {
+        Ok(Ok(PsResult::Ok(path))) => {
             if path.is_empty() {
                 (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "No folder selected"})))
                     .into_response()
@@ -775,14 +795,24 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $fb.SelectedPath } el
                 (StatusCode::OK, Json(serde_json::json!({"path": path}))).into_response()
             }
         }
-        PsResult::Rejected => (
+        Ok(Ok(PsResult::Rejected)) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(serde_json::json!({"error": "Folder picker was cancelled or failed"})),
         )
             .into_response(),
-        PsResult::NotFound => (
+        Ok(Ok(PsResult::NotFound)) => (
             StatusCode::NOT_IMPLEMENTED,
             Json(serde_json::json!({"error": "PowerShell not available"})),
+        )
+            .into_response(),
+        Ok(Err(_)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": "Failed to run folder picker"})),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::REQUEST_TIMEOUT,
+            Json(serde_json::json!({"error": "Folder picker timed out after 60 seconds"})),
         )
             .into_response(),
     }
