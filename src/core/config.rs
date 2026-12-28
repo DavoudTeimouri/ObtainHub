@@ -241,7 +241,7 @@ impl ConfigManager {
 
     /// Clamp out-of-range values that would otherwise cause hangs or div-by-zero
     /// downstream. Config is user-editable, so treat bad values as defaults, not errors.
-    fn sanitize(config: &mut Config) {
+    pub fn sanitize(config: &mut Config) {
         if config.parallel_downloads == 0 {
             config.parallel_downloads = 4;
         }

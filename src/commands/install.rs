@@ -50,12 +50,12 @@ pub async fn execute(args: InstallArgs, config: &ConfigManager, state_manager: &
 
     // Handle --file (local file install)
     if let Some(file_path) = &args.file {
-        return install_from_file(&args, file_path, config, state_manager).await;
+        return install_from_file(&args, file_path, custom_install_path, config, state_manager).await;
     }
-    
+
     // Handle --url (direct URL install)
     if let Some(url) = &args.url {
-        return install_from_url(&args, url, config, state_manager).await;
+        return install_from_url(&args, url, custom_install_path, config, state_manager).await;
     }
     
     // Dry run - show what would be installed
@@ -630,14 +630,16 @@ fn extract_zip(asset_path: &Path, install_dir: &Path) -> Result<PathBuf> {
     Ok(install_dir.to_path_buf())
 }
 
-async fn install_from_file(args: &InstallArgs, file_path: &str, config: &ConfigManager, state_manager: &mut StateManager) -> Result<()> {
+async fn install_from_file(args: &InstallArgs, file_path: &str, custom_install_path: Option<&Path>, config: &ConfigManager, state_manager: &mut StateManager) -> Result<()> {
     let path = std::path::Path::new(file_path);
     if !path.exists() {
         return Err(anyhow::anyhow!("File not found: {}", file_path));
     }
-    
-    let install_dir = config.get().install_dir.join(&args.repo);
-    
+
+    let install_dir = custom_install_path
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| config.get().install_dir.join(&args.repo));
+
     // Check if already installed
     if install_dir.exists() && !args.force {
         if let Some(existing) = state_manager.get_installed(&args.repo) {
@@ -648,7 +650,7 @@ async fn install_from_file(args: &InstallArgs, file_path: &str, config: &ConfigM
             ));
         }
     }
-    
+
     fs::create_dir_all(&install_dir)?;
     
     let filename = path.file_name().and_then(|s| s.to_str()).unwrap_or("unknown");
@@ -670,7 +672,7 @@ async fn install_from_file(args: &InstallArgs, file_path: &str, config: &ConfigM
                 ));
             }
             info!("Checksum verified for {}", filename);
-        } else if config.get().verify_checksums {
+        } else {
             warn!("No checksum available for {} — installed unverified", filename);
         }
     }
@@ -713,10 +715,12 @@ async fn install_from_file(args: &InstallArgs, file_path: &str, config: &ConfigM
     Ok(())
 }
 
-async fn install_from_url(args: &InstallArgs, url: &str, config: &ConfigManager, state_manager: &mut StateManager) -> Result<()> {
+async fn install_from_url(args: &InstallArgs, url: &str, custom_install_path: Option<&Path>, config: &ConfigManager, state_manager: &mut StateManager) -> Result<()> {
     let token_owned = config.github_token();
     let token = token_owned.as_deref();
-    let install_dir = config.get().install_dir.join(&args.repo);
+    let install_dir = custom_install_path
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| config.get().install_dir.join(&args.repo));
     
     // Check if already installed
     if install_dir.exists() && !args.force {
@@ -763,7 +767,7 @@ async fn install_from_url(args: &InstallArgs, url: &str, config: &ConfigManager,
                 ));
             }
             info!("Checksum verified for {}", filename);
-        } else if config.get().verify_checksums {
+        } else {
             warn!("No checksum available for {} — installed unverified", filename);
         }
     }
@@ -810,29 +814,51 @@ fn extract_tar_gz(asset_path: &Path, install_dir: &Path) -> Result<PathBuf> {
     let file = fs::File::open(asset_path)?;
     let decoder = GzDecoder::new(file);
     let mut archive = Archive::new(decoder);
-    archive.unpack(install_dir)?;
+    extract_tar_safely(&mut archive, install_dir)?;
     Ok(install_dir.to_path_buf())
 }
 
 fn extract_tar_xz(asset_path: &Path, install_dir: &Path) -> Result<PathBuf> {
     let file = fs::File::open(asset_path)?;
     let mut reader = BufReader::new(file);
-    
+
     // Decompress to a temp file first
     let temp_dir = tempfile::tempdir()?;
     let temp_tar = temp_dir.path().join("archive.tar");
     let mut writer = BufWriter::new(fs::File::create(&temp_tar)?);
-    
+
     lzma_rs::xz_decompress(&mut reader, &mut writer)?;
     writer.flush()?;
     drop(writer);
-    
+
     // Now extract the tar file
     let tar_file = fs::File::open(&temp_tar)?;
     let mut archive = Archive::new(tar_file);
-    archive.unpack(install_dir)?;
-    
+    extract_tar_safely(&mut archive, install_dir)?;
+
     Ok(install_dir.to_path_buf())
+}
+
+/// Extract tar entries with path traversal protection.
+fn extract_tar_safely(
+    archive: &mut Archive<impl std::io::Read>,
+    install_dir: &Path,
+) -> Result<()> {
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        let path = entry.path()?;
+        let outpath = safe_join(install_dir, path.to_str().unwrap_or(""))?;
+
+        if entry.header().entry_type().is_dir() {
+            fs::create_dir_all(&outpath)?;
+        } else {
+            if let Some(parent) = outpath.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            entry.unpack(outpath)?;
+        }
+    }
+    Ok(())
 }
 
 fn finalize_install(extracted_path: &Path, install_dir: &Path) -> Result<PathBuf> {

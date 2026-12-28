@@ -1062,7 +1062,13 @@ pub async fn install_app(
             }
         }
 
-        let sm = state_manager.lock().await;
+        // Standardized lock order: config_manager first, then state_manager,
+        // to match install_app and avoid deadlock.
+        let cm_guard = config_manager.lock().await;
+        let _rc = crate::utils::retry::RetryConfig::from_config(&cm_guard);
+        drop(cm_guard);
+
+        let mut sm = state_manager.lock().await;
         let is_folder_app = sm.get_installed(&repo_clone)
             .map(|e| {
                 // Explicit flag takes precedence; fall back to install_path
@@ -1071,10 +1077,8 @@ pub async fn install_app(
                     || PathBuf::from(&e.install_path).is_file()
             })
             .unwrap_or(false);
-        drop(sm);
 
         let result = if is_folder_app {
-            let mut sm = state_manager.lock().await;
             // Derive the real install directory from the existing entry's
             // install_path (folder apps update in place), not config.install_dir/repo.
             let real_install_dir = sm.get_installed(&repo_clone)
@@ -1099,10 +1103,14 @@ pub async fn install_app(
                 true, // quiet
             ).await
         } else {
+            // state_manager is held (sm). config_manager lock needed briefly
+            // inside execute, but execute takes &ConfigManager — release state
+            // first to avoid holding both simultaneously.
+            let cm = config_manager.clone();
+            drop(sm);
+            let cm_guard = cm.lock().await;
             let mut sm = state_manager.lock().await;
-            let cm_guard = config_manager.lock().await;
-            let _rc = crate::utils::retry::RetryConfig::from_config(&cm_guard);
-            drop(cm_guard);
+            let _rc2 = crate::utils::retry::RetryConfig::from_config(&cm_guard);
             crate::commands::install::execute(
                 crate::cli::InstallArgs {
                     repo: repo_clone.clone(),
@@ -1123,9 +1131,9 @@ pub async fn install_app(
                     asset: Some(asset_clone.name.clone()),
                     dependencies: Vec::new(),
                 },
-                &*config_manager.lock().await,
+                &cm_guard,
                 &mut sm,
-                &_rc,
+                &_rc2,
                 custom_path.as_deref().map(std::path::PathBuf::from).as_deref(),
             ).await
         };

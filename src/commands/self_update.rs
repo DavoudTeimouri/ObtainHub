@@ -6,7 +6,7 @@ use minreq;
 use semver::Version;
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 use tracing::info;
 use indicatif::{ProgressBar, ProgressStyle};
@@ -34,8 +34,10 @@ fn init_public_key() -> Result<()> {
 }
 
 pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &StateManager, retry_config: &RetryConfig) -> Result<()> {
-    // Initialize public key from environment (required for signature verification)
-    init_public_key()?;
+    // Initialize public key from environment (required unless signature verification is skipped).
+    if !args.skip_signature {
+        init_public_key()?;
+    }
 
     // Stop the WebUI server if it's running, so the binary can be replaced.
     // Skip when called in check-only mode (from WebUI "check for updates")
@@ -505,11 +507,11 @@ Start-Process '{exe}'
 
     let zip_file = fs::File::open(&download_path)?;
     let mut archive = zip::ZipArchive::new(zip_file)?;
-    
+
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let outpath = extract_dir.join(file.mangled_name());
-        
+        let outpath = safe_join(extract_dir, &file.mangled_name())?;
+
         if file.is_dir() {
             fs::create_dir_all(&outpath)?;
         } else {
@@ -629,6 +631,36 @@ fn get_target_triple() -> String {
     } else {
         "unknown".to_string()
     }
+}
+
+/// Join an archive entry name onto the destination, rejecting traversal (../, absolute, etc.)
+fn safe_join(dest: &Path, entry_path: &Path) -> Result<PathBuf> {
+    let mut normalized = PathBuf::new();
+    let mut depth = 0;
+    for c in entry_path.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                if depth == 0 {
+                    anyhow::bail!("Refusing parent traversal escaping install directory: {}", entry_path.display());
+                }
+                depth -= 1;
+                normalized.pop();
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::RootDir | std::path::Component::Prefix(_) => {
+                anyhow::bail!("Refusing absolute path: {}", entry_path.display());
+            }
+            other => {
+                depth += 1;
+                normalized.push(other.as_os_str());
+            }
+        }
+    }
+    let final_path = dest.join(&normalized);
+    if !final_path.starts_with(dest) {
+        anyhow::bail!("Refusing path escaping install directory: {}", entry_path.display());
+    }
+    Ok(final_path)
 }
 
 fn find_binary(dir: &Path, name: &str) -> Option<std::path::PathBuf> {

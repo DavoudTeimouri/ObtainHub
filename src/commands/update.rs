@@ -551,10 +551,11 @@ pub(crate) async fn install_release(
         ).await;
     }
 
-    // Non-folder app: run installer (.exe/.msi) from download folder
+    // Non-folder app: run installer (.exe/.msi) or extract archive (.zip/.tar.*)
     let is_installer = asset.name.ends_with(".exe") || asset.name.ends_with(".msi");
     let mut detected_uninstaller: Option<String> = None;
     let mut detected_install_dir: Option<PathBuf> = None;
+
     if is_installer {
         if !quiet {
             println!("  Running installer: {}", asset.name);
@@ -586,6 +587,11 @@ pub(crate) async fn install_release(
                 }
             }
         }
+    } else {
+        // Portable archive (.zip/.tar.*): extract into the install directory.
+        let bytes = std::fs::read(&download_path)?;
+        crate::core::assets::extract_archive(&asset.name, &bytes, &install_dir)?;
+        detected_install_dir = Some(install_dir.clone());
     }
 
     // If the installer ran but didn't register a new install (user cancelled,
@@ -599,6 +605,7 @@ pub(crate) async fn install_release(
     }
 
     // Update state
+    let existing = state.get_installed(repo).cloned();
     let new_repo = crate::core::state::InstalledRepo {
         repo: repo.to_string(),
         // Store the version without the "v" tag prefix, so it matches what
@@ -607,13 +614,14 @@ pub(crate) async fn install_release(
         install_path: detected_install_dir.unwrap_or_else(|| install_dir.clone()),
         installed_at: chrono::Utc::now(),
         updated_at: Some(chrono::Utc::now()),
-        checksum: None,
-        metadata: serde_json::Value::Null,
+        checksum: existing.as_ref().and_then(|e| e.checksum.clone()),
+        metadata: existing.as_ref().map(|e| e.metadata.clone()).unwrap_or(serde_json::Value::Null),
         previous_version,
-        previous_install_path: None,
-        dependencies: Vec::new(),
-        is_dependency: false,
-        uninstaller: detected_uninstaller,
+        previous_install_path: existing.as_ref().and_then(|e| e.previous_install_path.clone()),
+        dependencies: existing.as_ref().map(|e| e.dependencies.clone()).unwrap_or_default(),
+        is_dependency: existing.map(|e| e.is_dependency).unwrap_or(false),
+        uninstaller: detected_uninstaller.or_else(|| existing.as_ref().and_then(|e| e.uninstaller.clone())),
+        is_folder_app,
         ..Default::default()
     };
     state.add_installed(new_repo.clone());

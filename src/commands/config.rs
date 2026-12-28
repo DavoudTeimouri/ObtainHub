@@ -36,6 +36,7 @@ pub async fn execute(args: ConfigArgs, config: &mut ConfigManager, state: &mut S
                 info!("Setting config: {} = {}", key, value);
             }
             set_config_value(config, &key, &value)?;
+            ConfigManager::sanitize(config.get_mut());
             config.save()?;
             if secret {
                 println!("Set {} = [stored]", key);

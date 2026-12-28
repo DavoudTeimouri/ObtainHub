@@ -888,50 +888,58 @@ pub(crate) fn read_exe_version(_exe_path: &std::path::Path) -> Option<String> {
     None
 }
 
-async fn fetch_latest_release(repo: &str, token: Option<&str>, _retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
-    match crate::core::registries::fetch_latest_release_optional(repo, token).await? {
-        Some(release) => Ok(Some(GitHubRelease {
-            tag_name: release.tag_name,
-            name: release.name,
-            prerelease: release.prerelease,
-            draft: release.draft,
-            assets: release.assets.into_iter().map(|a| GitHubAsset {
-                name: a.name,
-                browser_download_url: a.browser_download_url,
-                size: a.size,
-                content_type: a.content_type,
-            }).collect(),
-            zipball_url: release.zipball_url,
-            tarball_url: release.tarball_url,
-        })),
-        None => Ok(None),
-    }
+async fn fetch_latest_release(repo: &str, token: Option<&str>, retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
+    let release = execute_with_retry(retry_config, || {
+        let repo = repo.to_string();
+        let token = token.map(|s| s.to_string());
+        async move {
+            crate::core::registries::fetch_latest_release_optional(&repo, token.as_deref()).await
+        }
+    }, "fetch_latest_release").await?;
+    Ok(release.map(|rls| GitHubRelease {
+        tag_name: rls.tag_name,
+        name: rls.name,
+        prerelease: rls.prerelease,
+        draft: rls.draft,
+        assets: rls.assets.into_iter().map(|a| GitHubAsset {
+            name: a.name,
+            browser_download_url: a.browser_download_url,
+            size: a.size,
+            content_type: a.content_type,
+        }).collect(),
+        zipball_url: rls.zipball_url,
+        tarball_url: rls.tarball_url,
+    }))
 }
 
 /// Like `fetch_latest_release` but includes pre-releases. `releases/latest`
 /// excludes pre-releases, so list all and take the newest. Used when the
 /// currently installed version is itself a pre-release so prerelease users
 /// track newer prerelease candidates.
-async fn fetch_latest_release_including_prerelease(repo: &str, token: Option<&str>, _retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
-    match crate::core::registries::Registry::GitHub(
-        crate::core::registries::GitHubRegistry::new(),
-    ).fetch_latest_release_including_prerelease(repo, token).await {
-        Ok(release) => Ok(Some(GitHubRelease {
-            tag_name: release.tag_name,
-            name: release.name,
-            prerelease: release.prerelease,
-            draft: release.draft,
-            assets: release.assets.into_iter().map(|a| GitHubAsset {
-                name: a.name,
-                browser_download_url: a.browser_download_url,
-                size: a.size,
-                content_type: a.content_type,
-            }).collect(),
-            zipball_url: release.zipball_url,
-            tarball_url: release.tarball_url,
-        })),
-        Err(e) => Err(e),
-    }
+async fn fetch_latest_release_including_prerelease(repo: &str, token: Option<&str>, retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
+    let release = execute_with_retry(retry_config, || {
+        let repo = repo.to_string();
+        let token = token.map(|s| s.to_string());
+        async move {
+            crate::core::registries::Registry::GitHub(
+                crate::core::registries::GitHubRegistry::new(),
+            ).fetch_latest_release_including_prerelease(&repo, token.as_deref()).await
+        }
+    }, "fetch_latest_release_including_prerelease").await?;
+    Ok(Some(GitHubRelease {
+        tag_name: release.tag_name,
+        name: release.name,
+        prerelease: release.prerelease,
+        draft: release.draft,
+        assets: release.assets.into_iter().map(|a| GitHubAsset {
+            name: a.name,
+            browser_download_url: a.browser_download_url,
+            size: a.size,
+            content_type: a.content_type,
+        }).collect(),
+        zipball_url: release.zipball_url,
+        tarball_url: release.tarball_url,
+    }))
 }
 
 #[cfg(windows)]
