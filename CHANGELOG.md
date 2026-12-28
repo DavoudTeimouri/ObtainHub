@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc1] - 2026-12-28
+### Fixed
+- self_update: zip-slip path traversal — guard zip extraction with safe_join so a malicious release asset cannot write outside the install directory (src/commands/self_update.rs)
+- install --file/--url: tar-slip path traversal — validate tar entry paths with safe_join instead of raw archive.unpack (src/commands/install.rs)
+- self_update: --skip-signature no longer still requires RELEASE_PUBLIC_KEY_B64; init_public_key() only runs when signature verification is not skipped (src/commands/self_update.rs)
+- update: non-installer archives (.zip/.tar.*) are now extracted into the install directory instead of silently recording a version that was never installed (src/commands/update.rs)
+- update: preserve checksum, metadata, previous_version, dependencies, is_dependency, uninstaller, and is_folder_app across updates instead of wiping them (src/commands/update.rs)
+- config set: run sanitize() before save so hand-set zero numeric values (parallel_downloads=0, etc.) clamp to defaults (src/commands/config.rs, src/core/config.rs)
+- install --file/--url: honor custom_install_path override passed by the WebUI (src/commands/install.rs)
+- check: thread RetryConfig through fetch_latest_release / fetch_latest_release_including_prerelease so http_retries/delay/backoff are respected (src/commands/check.rs)
+- WebUI: standardize lock order config_manager -> state_manager to prevent deadlock between install_app and update_app concurrent requests (src/webui/routes.rs)
+- remove: drop repo from all groups on removal so stale group entries don't linger (src/commands/remove.rs, src/main.rs)
+
 ## [v3.0.72-rc.81] - 2026-12-17
 
 Version consistency fix:
