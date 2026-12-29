@@ -131,7 +131,7 @@ pub async fn execute(
                     dry_run: false,
                     log: None,
                 };
-                if let Err(e) = crate::commands::check::execute(check_args, config, state).await {
+                if let Err(e) = crate::commands::check::execute(check_args, config, state, crate::cli::OutputFormat::Table).await {
                     println!("  {repo} failed: {e}");
                 }
             }

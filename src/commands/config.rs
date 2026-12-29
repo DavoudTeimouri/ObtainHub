@@ -74,8 +74,8 @@ pub async fn execute(args: ConfigArgs, config: &mut ConfigManager, state: &mut S
         ConfigAction::Path => {
             let config_path = config.path();
             let state_path = dirs::data_dir()
-                .unwrap_or_else(|| dirs::home_dir().unwrap_or_default())
-                .join("obtainhub")
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("ObtainHub")
                 .join("state.json");
             println!("Config: {}", config_path.display());
             println!("State:  {}", state_path.display());
@@ -85,8 +85,8 @@ pub async fn execute(args: ConfigArgs, config: &mut ConfigManager, state: &mut S
             fs::create_dir_all(&target)?;
             let config_path = config.path();
             let state_path = dirs::data_dir()
-                .unwrap_or_else(|| dirs::home_dir().unwrap_or_default())
-                .join("obtainhub")
+                .unwrap_or_else(|| PathBuf::from("."))
+                .join("ObtainHub")
                 .join("state.json");
             
             fs::copy(config_path, target.join("config.toml"))?;

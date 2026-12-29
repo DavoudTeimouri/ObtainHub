@@ -34,7 +34,7 @@ struct GitHubAsset {
     content_type: Option<String>,
 }
 
-pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateManager) -> Result<()> {
+pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateManager, format: crate::cli::OutputFormat) -> Result<()> {
     info!("Checking for updates");
     let mut log_lines: Vec<String> = Vec::new();
 
@@ -309,127 +309,22 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
                             let app_name = &all_app_names[idx];
                             let (candidates, skipped_entry) = all_candidates_map.get(app_name).unwrap();
 
-                            match candidates.as_slice() {
-                                cands if !cands.is_empty() => {
-                                    let choice = Select::with_theme(&theme)
-                                        .with_prompt(format!("Choose repository for '{}'", app_name))
-                                        .items(cands)
-                                        .default(0)
-                                        .interact_opt()?;
-
-                                    if let Some(repo_idx) = choice {
-                                        let selected_repo = &cands[repo_idx];
-                                        let selected_repo = selected_repo.clone();
-                                        // Use real install_path and version from the skipped entry if available
-                                        let new_repo = crate::core::state::InstalledRepo {
-                                            repo: selected_repo.clone(),
-                                            version: skipped_entry.version.clone(),
-                                            install_path: skipped_entry.install_path.clone(),
-                                            uninstaller: skipped_entry.uninstaller.clone(),
-                                            installed_at: chrono::Utc::now(),
-                                            updated_at: None,
-                                            checksum: None,
-                                            metadata: serde_json::Value::Null,
-                                            previous_version: None,
-                                            previous_install_path: None,
-                                            dependencies: Vec::new(),
-                                            is_dependency: false,
-                                            ..Default::default()
-                                            };
-                                            state.add_installed(new_repo.clone());
-                                            state.save()?;
-                                            println!("Added '{}' (via {}) to managed repositories.", app_name, selected_repo);
-
-                                        let pb = ProgressBar::new_spinner();
-                                        pb.set_style(
-                                            ProgressStyle::default_spinner()
-                                                .template("{spinner} {msg}")
-                                                .unwrap()
-                                                .tick_chars("⠁⠂⠄⡀⢀⠠⠐⠈ "),
-                                        );
-                                        pb.set_message(format!("Checking latest version for {}...", selected_repo));
-                                        pb.enable_steady_tick(Duration::from_millis(80));
-
-                                        match fetch_latest_release(&selected_repo, token, &retry_config).await {
-                                            Ok(Some(release)) => {
-                                                // Keep the installed version from registry scan;
-                                                // do NOT overwrite with latest release tag
-                                                state.add_installed(new_repo.clone());
-                                                state.save()?;
-                                                pb.finish_with_message(format!("Latest version: {}", release.tag_name));
-                                            }
-                                            Ok(None) => {
-                                                pb.finish_with_message(format!("No releases found for {}", selected_repo));
-                                            }
-                                            Err(e) => {
-                                                pb.finish_with_message(format!("Could not fetch latest version: {}", e));
-                                            }
-                                        }
-                                    }
+                            match choose_candidate_for_app(app_name, candidates, &theme, args.quiet).await? {
+                                Some(selected_repo) => {
+                                    add_app_to_management(
+                                        app_name,
+                                        &selected_repo,
+                                        Some(skipped_entry),
+                                        state,
+                                        token,
+                                        &retry_config,
+                                        args.quiet,
+                                    )
+                                    .await?;
                                 }
-                                _ => {
-                                    println!("\nNo candidate repositories found for '{}'.", app_name);
-                                    let manual: Option<String> = match Input::<String>::new()
-                                        .with_prompt(format!("Enter GitHub owner/repo for '{}' (or leave empty to skip)", app_name))
-                                        .allow_empty(true)
-                                        .interact_text() {
-                                        Ok(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
-                                        _ => None,
-                                    };
-
-                                    if let Some(repo_input) = manual {
-                                        let repo_input = repo_input.trim();
-                                        if !repo_input.is_empty() {
-                                            if repo_input.contains('/') {
-                                                let selected_repo = repo_input.to_string();
-                                                let new_repo = crate::core::state::InstalledRepo {
-                                                    repo: selected_repo.clone(),
-                                                    version: skipped_entry.version.clone(),
-                                                    install_path: skipped_entry.install_path.clone(),
-                                                    uninstaller: skipped_entry.uninstaller.clone(),
-                                                    installed_at: chrono::Utc::now(),
-                                                    updated_at: None,
-                                                    checksum: None,
-                                                    metadata: serde_json::Value::Null,
-                                                    previous_version: None,
-                                                    previous_install_path: None,
-                                                    dependencies: Vec::new(),
-                                                    is_dependency: false,
-                                                    ..Default::default()
-                                                    };
-                                                    state.add_installed(new_repo.clone());
-                                                    state.save()?;
-                                                    println!("Added '{}' (via {}) to managed repositories.", app_name, selected_repo);
-
-                                                let pb = ProgressBar::new_spinner();
-                                                pb.set_style(
-                                                    ProgressStyle::default_spinner()
-                                                        .template("{spinner} {msg}")
-                                                        .unwrap()
-                                                        .tick_chars("⠁⠂⠄⡀⢀⠠⠐⠈ "),
-                                                );
-                                                pb.set_message(format!("Checking latest version for {}...", selected_repo));
-                                                pb.enable_steady_tick(Duration::from_millis(80));
-
-                                                match fetch_latest_release(&selected_repo, token, &retry_config).await {
-                                                    Ok(Some(release)) => {
-                                                        // Keep the installed version from registry scan;
-                                                        // do NOT overwrite with latest release tag
-                                                        state.add_installed(new_repo.clone());
-                                                        state.save()?;
-                                                        pb.finish_with_message(format!("Latest version: {}", release.tag_name));
-                                                    }
-                                                    Ok(None) => {
-                                                        pb.finish_with_message(format!("No releases found for {}", selected_repo));
-                                                    }
-                                                    Err(e) => {
-                                                        pb.finish_with_message(format!("Could not fetch latest version: {}", e));
-                                                    }
-                                                }
-                                            } else {
-                                                println!("Invalid format. Expected 'owner/repo'.");
-                                            }
-                                        }
+                                None => {
+                                    if !args.quiet {
+                                        println!("Skipping '{}'.", app_name);
                                     }
                                 }
                             }
@@ -462,134 +357,23 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
             for idx in selected_indices {
                 let app_name = &all_app_names[idx];
 
-                match find_candidate_repos(app_name, token, &retry_config).await {
-                    Ok(candidates) if !candidates.is_empty() => {
-                        let mut sorted_candidates: Vec<&String> = candidates.iter().collect();
-                        sorted_candidates.sort();
-
-                        let choice = Select::with_theme(&theme)
-                            .with_prompt(format!("Choose repository for '{}'", app_name))
-                            .items(&sorted_candidates)
-                            .default(0)
-                            .interact_opt()?;
-
-                        if let Some(repo_idx) = choice {
-                            let selected_repo = sorted_candidates[repo_idx].clone();
-                            let skipped_entry = skipped_by_name.get(app_name);
-                            let new_repo = crate::core::state::InstalledRepo {
-                                repo: selected_repo.clone(),
-                                version: skipped_entry.map(|e| e.version.clone()).unwrap_or_else(|| "unknown".to_string()),
-                                install_path: skipped_entry.map(|e| e.install_path.clone()).unwrap_or_default(),
-                                uninstaller: skipped_entry.and_then(|e| e.uninstaller.clone()),
-                                installed_at: chrono::Utc::now(),
-                                updated_at: None,
-                                checksum: None,
-                                metadata: serde_json::Value::Null,
-                                previous_version: None,
-                                previous_install_path: None,
-                                dependencies: Vec::new(),
-                                is_dependency: false,
-                                ..Default::default()
-                                };
-                                state.add_installed(new_repo.clone());
-                                state.save()?;
-                                println!("Added '{}' (via {}) to managed repositories.", app_name, selected_repo);
-
-                            let pb = ProgressBar::new_spinner();
-                            pb.set_style(
-                                ProgressStyle::default_spinner()
-                                    .template("{spinner} {msg}")
-                                    .unwrap()
-                                    .tick_chars("⠁⠂⠄⡀⢀⠠⠐⠈ "),
-                            );
-                            pb.set_message(format!("Checking latest version for {}...", selected_repo));
-                            pb.enable_steady_tick(Duration::from_millis(80));
-
-                            match fetch_latest_release(&selected_repo, token, &retry_config).await {
-                                Ok(Some(release)) => {
-                                    // Keep the installed version from registry scan;
-                                    // do NOT overwrite with latest release tag
-                                    state.add_installed(new_repo.clone());
-                                    state.save()?;
-                                    pb.finish_with_message(format!("Latest version: {}", release.tag_name));
-                                }
-                                Ok(None) => {
-                                    pb.finish_with_message(format!("No releases found for {}", selected_repo));
-                                }
-                                Err(e) => {
-                                    pb.finish_with_message(format!("Could not fetch latest version: {}", e));
-                                }
-                            }
-                        }
+                match choose_candidate_for_app(app_name, &[], &theme, args.quiet).await? {
+                    Some(selected_repo) => {
+                        add_app_to_management(
+                            app_name,
+                            &selected_repo,
+                            skipped_by_name.get(app_name),
+                            state,
+                            token,
+                            &retry_config,
+                            args.quiet,
+                        )
+                        .await?;
                     }
-                    Ok(_) => {
-                        println!("\nNo candidate repositories found for '{}'.", app_name);
-                        let skipped_entry = skipped_by_name.get(app_name);
-                        let manual: Option<String> = match Input::<String>::new()
-                            .with_prompt(format!("Enter GitHub owner/repo for '{}' (or leave empty to skip)", app_name))
-                            .allow_empty(true)
-                            .interact_text() {
-                            Ok(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
-                            _ => None,
-                        };
-
-                        if let Some(repo_input) = manual {
-                            let repo_input = repo_input.trim();
-                            if !repo_input.is_empty() {
-                                if repo_input.contains('/') {
-                                    let selected_repo = repo_input.to_string();
-                                    let new_repo = crate::core::state::InstalledRepo {
-                                        repo: selected_repo.clone(),
-                                        version: skipped_entry.map(|e| e.version.clone()).unwrap_or_else(|| "unknown".to_string()),
-                                        install_path: skipped_entry.map(|e| e.install_path.clone()).unwrap_or_default(),
-                                        uninstaller: skipped_entry.and_then(|e| e.uninstaller.clone()),
-                                        installed_at: chrono::Utc::now(),
-                                        updated_at: None,
-                                        checksum: None,
-                                        metadata: serde_json::Value::Null,
-                                        previous_version: None,
-                                        previous_install_path: None,
-                                        dependencies: Vec::new(),
-                                        is_dependency: false,
-                                        ..Default::default()
-                                        };
-                                        state.add_installed(new_repo.clone());
-                                        state.save()?;
-                                        println!("Added '{}' (via {}) to managed repositories.", app_name, selected_repo);
-
-                                    let pb = ProgressBar::new_spinner();
-                                    pb.set_style(
-                                        ProgressStyle::default_spinner()
-                                            .template("{spinner} {msg}")
-                                            .unwrap()
-                                            .tick_chars("⠁⠂⠄⡀⢀⠠⠐⠈ "),
-                                    );
-                                    pb.set_message(format!("Checking latest version for {}...", selected_repo));
-                                    pb.enable_steady_tick(Duration::from_millis(80));
-
-                                    match fetch_latest_release(&selected_repo, token, &retry_config).await {
-                                        Ok(Some(release)) => {
-                                            // Keep the installed version from registry scan;
-                                            // do NOT overwrite with latest release tag
-                                            state.add_installed(new_repo.clone());
-                                            state.save()?;
-                                            pb.finish_with_message(format!("Latest version: {}", release.tag_name));
-                                        }
-                                        Ok(None) => {
-                                            pb.finish_with_message(format!("No releases found for {}", selected_repo));
-                                        }
-                                        Err(e) => {
-                                            pb.finish_with_message(format!("Could not fetch latest version: {}", e));
-                                        }
-                                    }
-                                } else {
-                                    println!("Invalid format. Expected 'owner/repo'.");
-                                }
-                            }
+                    None => {
+                        if !args.quiet {
+                            println!("Skipping '{}'.", app_name);
                         }
-                    }
-                    Err(_) => {
-                        println!("\nNo candidate repositories found for '{}'.", app_name);
                     }
                 }
             }
@@ -722,6 +506,23 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
             }
             println!();
         }
+    }
+
+    // Machine-readable JSON output for scripting and WebUI consumption.
+    if format == crate::cli::OutputFormat::Json {
+        let json = serde_json::json!({
+            "checked": managed_count,
+            "outdated": outdated.len(),
+            "up_to_date": current.len(),
+            "outdated_repos": outdated.iter().map(|(repo, current_ver, latest_ver)| {
+                serde_json::json!({"repo": repo, "current": current_ver, "latest": latest_ver})
+            }).collect::<Vec<_>>(),
+            "errors": errors.iter().map(|(repo, error)| {
+                serde_json::json!({"repo": repo, "error": error})
+            }).collect::<Vec<_>>(),
+        });
+        println!("{}", serde_json::to_string_pretty(&json)?);
+        return Ok(());
     }
 
     // A scheduled run leaves a record behind: the report goes to the log file
@@ -1177,6 +978,119 @@ async fn find_candidate_repos(name: &str, token: Option<&str>, retry_config: &Re
     let _ = crate::core::cache::put(name, &all_candidates);
 
     Ok(all_candidates)
+}
+
+/// Add an app to management and check its latest version.
+///
+/// Shared by `ohub check --candidates` and `ohub check --all` so both paths
+/// behave identically: install_path/version/uninstaller come from the registry
+/// scan, the GitHub repo key comes from the user's choice (candidate or manual).
+async fn add_app_to_management(
+    app_name: &str,
+    selected_repo: &str,
+    skipped_entry: Option<&crate::core::state::InstalledRepo>,
+    state: &mut StateManager,
+    token: Option<&str>,
+    retry_config: &RetryConfig,
+    _quiet: bool,
+) -> Result<()> {
+    let new_repo = crate::core::state::InstalledRepo {
+        repo: selected_repo.to_string(),
+        version: skipped_entry
+            .map(|e| e.version.clone())
+            .unwrap_or_else(|| "unknown".to_string()),
+        install_path: skipped_entry
+            .map(|e| e.install_path.clone())
+            .unwrap_or_default(),
+        uninstaller: skipped_entry.and_then(|e| e.uninstaller.clone()),
+        installed_at: chrono::Utc::now(),
+        updated_at: None,
+        checksum: None,
+        metadata: serde_json::Value::Null,
+        previous_version: None,
+        previous_install_path: None,
+        dependencies: Vec::new(),
+        is_dependency: false,
+        ..Default::default()
+    };
+    state.add_installed(new_repo.clone());
+    state.save()?;
+    println!("Added '{}' (via {}) to managed repositories.", app_name, selected_repo);
+
+    // Check latest version right away
+    let pb = ProgressBar::new_spinner();
+    pb.set_style(
+        ProgressStyle::default_spinner()
+            .template("{spinner} {msg}")
+            .unwrap()
+            .tick_chars("⠁⠂⠄⡀⢀⠠⠐⠈ "),
+    );
+    pb.set_message(format!("Checking latest version for {}...", selected_repo));
+    pb.enable_steady_tick(Duration::from_millis(80));
+
+    match fetch_latest_release(selected_repo, token, retry_config).await {
+        Ok(Some(release)) => {
+            // Keep the installed version from registry scan;
+            // do NOT overwrite with latest release tag
+            state.add_installed(new_repo.clone());
+            state.save()?;
+            pb.finish_with_message(format!("Latest version: {}", release.tag_name));
+        }
+        Ok(None) => {
+            pb.finish_with_message(format!("No releases found for {}", selected_repo));
+        }
+        Err(e) => {
+            pb.finish_with_message(format!("Could not fetch latest version: {}", e));
+        }
+    }
+    Ok(())
+}
+
+/// Offer the user candidates for an app, or fall back to manual entry.
+/// Returns the chosen `owner/repo` string, or `None` if nothing chosen.
+async fn choose_candidate_for_app(
+    app_name: &str,
+    candidates: &[String],
+    theme: &dialoguer::theme::ColorfulTheme,
+    quiet: bool,
+) -> Result<Option<String>> {
+    if !candidates.is_empty() {
+        let mut sorted_candidates: Vec<&String> = candidates.iter().collect();
+        sorted_candidates.sort();
+
+        let choice = Select::with_theme(theme)
+            .with_prompt(format!("Choose repository for '{}'", app_name))
+            .items(&sorted_candidates)
+            .default(0)
+            .interact_opt()?;
+
+        if let Some(repo_idx) = choice {
+            return Ok(Some(sorted_candidates[repo_idx].clone()));
+        }
+        // User cancelled the candidate picker; fall through to manual entry.
+    } else if !quiet {
+        println!("\nNo candidate repositories found for '{}'.", app_name);
+    }
+
+    let manual: Option<String> = match Input::<String>::new()
+        .with_prompt(format!("Enter GitHub owner/repo for '{}' (or leave empty to skip)", app_name))
+        .allow_empty(true)
+        .interact_text()
+    {
+        Ok(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        _ => None,
+    };
+
+    match manual {
+        Some(repo_input) if repo_input.contains('/') => Ok(Some(repo_input)),
+        Some(_) => {
+            if !quiet {
+                println!("Invalid format. Expected 'owner/repo'.");
+            }
+            Ok(None)
+        }
+        None => Ok(None),
+    }
 }
 
 fn clean_app_name(name: &str) -> String {

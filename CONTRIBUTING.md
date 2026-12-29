@@ -90,6 +90,20 @@ only. Never add a standalone `ohub.exe` asset. The release body is the matching
 `## [vX.Y.Z]` CHANGELOG section, extracted by the workflow — if a release has no
 section, the build fails.
 
+## Self-update signing key
+
+`ohub self-update` verifies Ed25519 signatures on release assets. It requires
+`RELEASE_PUBLIC_KEY_B64` to be set at build time:
+
+```bash
+RELEASE_PUBLIC_KEY_B64=$(cat release-public-key.b64) \
+  cargo build --release --bin ohub
+```
+
+If the variable is unset, `self-update` fails at startup (`init_public_key()`).
+This is intentional: signature verification must not silently degrade. Use
+`--skip-signature` only for local testing, never in production CI.
+
 ## Submitting
 
 Open a PR against `main`. Keep one logical change per commit.

@@ -26,6 +26,10 @@ pub struct DownloadJob {
     pub error: Option<String>,
     #[serde(skip)]
     pub cancel: Arc<AtomicBool>,
+    /// Bearer token for authenticated downloads (e.g. private GitHub assets).
+    /// Stored so resume works without re-prompting.
+    #[serde(skip)]
+    pub token: Option<String>,
 }
 
 /// Live download registry shared by all handlers.
@@ -113,6 +117,7 @@ pub async fn start_download(
         eta: None,
         error: None,
         cancel: Arc::new(AtomicBool::new(false)),
+        token: req.token.clone(),
     };
     let cancel = job.cancel.clone();
     app_state.downloads.lock().unwrap().insert(id.clone(), job);
@@ -555,8 +560,9 @@ pub async fn resume_download(
             
             let id_for_spawn = id.clone();
             let registry = app_state.downloads.clone();
+            let token_for_resume = job.token.clone();
             tokio::task::spawn_blocking(move || {
-                run_download_with_size(registry, id_for_spawn, url, dest, None, cancel, bandwidth_limit, None, Some(total_size), resume_from);
+                run_download_with_size(registry, id_for_spawn, url, dest, token_for_resume, cancel, bandwidth_limit, None, Some(total_size), resume_from);
             });
             (StatusCode::OK, Json(serde_json::json!({"status": "downloading", "id": id}))).into_response()
         }
@@ -916,6 +922,7 @@ mod tests {
             eta: None,
             error: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            token: None,
         });
         let result = download_inner(&run);
         assert!(result.is_ok(), "download should succeed after 429 retry: {result:?}");
@@ -986,6 +993,7 @@ mod tests {
             eta: None,
             error: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            token: None,
         });
         let result = download_inner(&run);
         assert!(result.is_ok(), "download should succeed after chunk fetch error retry: {result:?}");
@@ -1090,6 +1098,7 @@ mod tests {
             eta: None,
             error: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            token: None,
         });
 
         let err = download_inner(&run).unwrap_err();

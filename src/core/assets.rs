@@ -11,7 +11,7 @@ pub fn calculate_sha256_bytes(bytes: &[u8]) -> String {
 }
 
 /// Join dest with a path component, rejecting traversal (../, absolute, etc.)
-fn safe_join(dest: &Path, entry_path: &Path) -> Result<PathBuf> {
+pub fn safe_join(dest: &Path, entry_path: &Path) -> Result<PathBuf> {
     let mut normalized = PathBuf::new();
     let mut depth = 0;
     for c in entry_path.components() {

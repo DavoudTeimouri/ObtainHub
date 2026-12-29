@@ -1,6 +1,6 @@
 use crate::core::{ConfigManager, StateManager, run_installer};
 use crate::cli::{Arch, UpdateArgs};
-use crate::utils::retry::{execute_with_retry, RetryConfig};
+use crate::utils::retry::RetryConfig;
 use anyhow::Result;
 use std::fs;
 use std::io::{self};
@@ -61,82 +61,40 @@ impl Reporter {
 }
 
 
-async fn fetch_latest_release(repo: &str, token: Option<&str>, retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
-    let url = format!("https://api.github.com/repos/{}/releases/latest", repo);
-    let token_clone = token.map(|s| s.to_string());
-
-    let result = execute_with_retry(retry_config, || {
-        let url = url.clone();
-        let token = token_clone.clone();
-        async move {
-            let mut req = crate::core::registries::github_get(&url);
-            if let Some(token) = token {
-                req = req.with_header("Authorization", format!("Bearer {token}"));
-            }
-            let resp = req.send()?;
-
-            if resp.status_code == 404 {
-                return Ok(None);
-            }
-
-            if resp.status_code == 403 {
-                return Err(anyhow::anyhow!(
-                    "GitHub API rate limited or access denied (403). Set a token: ohub config set github_token <token>"
-                ));
-            }
-
-            if !(resp.status_code >= 200 && resp.status_code < 300) {
-                return Err(anyhow::anyhow!("GitHub API error: {}", resp.status_code));
-            }
-
-            let release: GitHubRelease = resp.json()?;
-            Ok(Some(release))
-        }
-    }, "fetch_latest_release").await?;
-
-    Ok(result)
+/// Shared with `install.rs` — delegates to `core::registries`.
+pub(crate) async fn fetch_latest_release(repo: &str, token: Option<&str>, retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
+    crate::core::registries::fetch_github_latest_release(repo, token, retry_config).await
+        .map(|r| r.map(from_registry_release))
 }
 
 /// Fetch a specific release by tag. Used by rollback to re-install an older version.
+/// Shared with `install.rs` — delegates to `core::registries`.
 pub(crate) async fn fetch_release_by_tag(
     repo: &str,
     tag: &str,
     token: Option<&str>,
     retry_config: &RetryConfig,
 ) -> Result<Option<GitHubRelease>> {
-    let url = format!("https://api.github.com/repos/{}/releases/tags/{}", repo, tag);
-    let token_clone = token.map(|s| s.to_string());
+    crate::core::registries::fetch_github_release_by_tag(repo, tag, token, retry_config).await
+        .map(|r| r.map(from_registry_release))
+}
 
-    let result = execute_with_retry(retry_config, || {
-        let url = url.clone();
-        let token = token_clone.clone();
-        async move {
-            let mut req = crate::core::registries::github_get(&url);
-            if let Some(token) = token {
-                req = req.with_header("Authorization", format!("Bearer {token}"));
-            }
-            let resp = req.send()?;
-
-            if resp.status_code == 404 {
-                return Ok(None);
-            }
-
-            if resp.status_code == 403 {
-                return Err(anyhow::anyhow!(
-                    "GitHub API rate limited or access denied (403). Set a token: ohub config set github_token <token>"
-                ));
-            }
-
-            if !(resp.status_code >= 200 && resp.status_code < 300) {
-                return Err(anyhow::anyhow!("GitHub API error: {}", resp.status_code));
-            }
-
-            let release: GitHubRelease = resp.json()?;
-            Ok(Some(release))
-        }
-    }, "fetch_release_by_tag").await?;
-
-    Ok(result)
+/// Convert a registry `RegistryRelease` into the command-local `GitHubRelease`.
+fn from_registry_release(r: crate::core::registries::RegistryRelease) -> GitHubRelease {
+    GitHubRelease {
+        tag_name: r.tag_name,
+        name: r.name,
+        prerelease: r.prerelease,
+        draft: r.draft,
+        assets: r.assets.into_iter().map(|a| GitHubAsset {
+            name: a.name,
+            browser_download_url: a.browser_download_url,
+            size: a.size,
+            content_type: a.content_type,
+        }).collect(),
+        zipball_url: r.zipball_url,
+        tarball_url: r.tarball_url,
+    }
 }
 
 pub async fn execute(args: UpdateArgs, config: &ConfigManager, state: &mut StateManager, retry_config: &RetryConfig) -> Result<()> {

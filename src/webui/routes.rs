@@ -1,3 +1,4 @@
+use crate::commands::install::fetch_published_checksum;
 use axum::{Json, response::IntoResponse, extract::State, http::StatusCode};
 use serde::{Serialize, Deserialize};
 use std::collections::HashMap;
@@ -987,6 +988,7 @@ pub async fn install_app(
             eta: None,
             error: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            token: token_for_spawn.clone(),
         });
     }
 
@@ -1045,6 +1047,75 @@ pub async fn install_app(
                     "Download failed: {} wrote {} bytes, expected {}",
                     asset_name, actual_size, expected_size
                 );
+                update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                let mut map = downloads_clone.lock().unwrap();
+                if let Some(job) = map.get_mut(&job_id_clone) {
+                    job.error = Some(err_msg);
+                }
+                return;
+            }
+        }
+
+        // Verify checksum if enabled — fail closed when no digest is available,
+        // matching the CLI's behavior in `ohub install`.
+        let cm_guard_checksum = app_state.config_manager.lock().await;
+        let should_verify = cm_guard_checksum.get().verify_checksums;
+        drop(cm_guard_checksum);
+
+        if should_verify {
+            let release_for_checksum = crate::commands::install::GitHubRelease {
+                tag_name: release_tag_name.clone(),
+                name: release.name.clone(),
+                prerelease: release.prerelease,
+                draft: release.draft,
+                assets: release.assets.iter().map(|a| crate::commands::install::GitHubAsset {
+                    name: a.name.clone(),
+                    browser_download_url: a.browser_download_url.clone(),
+                    size: a.size,
+                    content_type: a.content_type.clone(),
+                }).collect(),
+                zipball_url: release.zipball_url.clone(),
+                tarball_url: release.tarball_url.clone(),
+            };
+            let expected_hash = match fetch_published_checksum(&release_for_checksum, &asset_name, token_for_spawn.as_deref()).await {
+                Ok(Some(d)) => d,
+                Ok(None) => {
+                    let err_msg = format!(
+                        "Checksum verification enabled but no checksum available for {}",
+                        asset_name
+                    );
+                    update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                    let mut map = downloads_clone.lock().unwrap();
+                    if let Some(job) = map.get_mut(&job_id_clone) {
+                        job.error = Some(err_msg);
+                    }
+                    return;
+                }
+                Err(e) => {
+                    let err_msg = format!("Failed to fetch checksum: {e}");
+                    update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                    let mut map = downloads_clone.lock().unwrap();
+                    if let Some(job) = map.get_mut(&job_id_clone) {
+                        job.error = Some(err_msg);
+                    }
+                    return;
+                }
+            };
+            let actual_bytes = match std::fs::read(&download_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    let err_msg = format!("Failed to read downloaded file: {e}");
+                    update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                    let mut map = downloads_clone.lock().unwrap();
+                    if let Some(job) = map.get_mut(&job_id_clone) {
+                        job.error = Some(err_msg);
+                    }
+                    return;
+                }
+            };
+            let actual_hash = crate::core::assets::calculate_sha256_bytes(&actual_bytes);
+            if !expected_hash.eq_ignore_ascii_case(&actual_hash) {
+                let err_msg = format!("Checksum mismatch for {asset_name}");
                 update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
                 let mut map = downloads_clone.lock().unwrap();
                 if let Some(job) = map.get_mut(&job_id_clone) {
@@ -1410,6 +1481,7 @@ pub async fn update_app(
             eta: None,
             error: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            token: token_for_spawn.clone(),
         });
     }
 
@@ -1467,6 +1539,75 @@ pub async fn update_app(
                     "Download failed: {} wrote {} bytes, expected {}",
                     asset_name, actual_size, expected_size
                 );
+                update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                let mut map = downloads_clone.lock().unwrap();
+                if let Some(job) = map.get_mut(&job_id_clone) {
+                    job.error = Some(err_msg);
+                }
+                return;
+            }
+        }
+
+        // Verify checksum if enabled — fail closed when no digest is available,
+        // matching the CLI's behavior in `ohub install`.
+        let cm_guard_checksum = app_state.config_manager.lock().await;
+        let should_verify = cm_guard_checksum.get().verify_checksums;
+        drop(cm_guard_checksum);
+
+        if should_verify {
+            let release_for_checksum = crate::commands::install::GitHubRelease {
+                tag_name: release_tag_name.clone(),
+                name: release.name.clone(),
+                prerelease: release.prerelease,
+                draft: release.draft,
+                assets: release.assets.iter().map(|a| crate::commands::install::GitHubAsset {
+                    name: a.name.clone(),
+                    browser_download_url: a.browser_download_url.clone(),
+                    size: a.size,
+                    content_type: a.content_type.clone(),
+                }).collect(),
+                zipball_url: release.zipball_url.clone(),
+                tarball_url: release.tarball_url.clone(),
+            };
+            let expected_hash = match fetch_published_checksum(&release_for_checksum, &asset_name, token_for_spawn.as_deref()).await {
+                Ok(Some(d)) => d,
+                Ok(None) => {
+                    let err_msg = format!(
+                        "Checksum verification enabled but no checksum available for {}",
+                        asset_name
+                    );
+                    update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                    let mut map = downloads_clone.lock().unwrap();
+                    if let Some(job) = map.get_mut(&job_id_clone) {
+                        job.error = Some(err_msg);
+                    }
+                    return;
+                }
+                Err(e) => {
+                    let err_msg = format!("Failed to fetch checksum: {e}");
+                    update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                    let mut map = downloads_clone.lock().unwrap();
+                    if let Some(job) = map.get_mut(&job_id_clone) {
+                        job.error = Some(err_msg);
+                    }
+                    return;
+                }
+            };
+            let actual_bytes = match std::fs::read(&download_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    let err_msg = format!("Failed to read downloaded file: {e}");
+                    update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
+                    let mut map = downloads_clone.lock().unwrap();
+                    if let Some(job) = map.get_mut(&job_id_clone) {
+                        job.error = Some(err_msg);
+                    }
+                    return;
+                }
+            };
+            let actual_hash = crate::core::assets::calculate_sha256_bytes(&actual_bytes);
+            if !expected_hash.eq_ignore_ascii_case(&actual_hash) {
+                let err_msg = format!("Checksum mismatch for {asset_name}");
                 update_job_status(&downloads_clone, &job_id_clone, "error", Some(err_msg.clone()));
                 let mut map = downloads_clone.lock().unwrap();
                 if let Some(job) = map.get_mut(&job_id_clone) {
@@ -1659,7 +1800,7 @@ pub async fn check_app(
     let result = {
         let cm = app_state.config_manager.lock().await;
         let mut sm = app_state.state_manager.lock().await;
-        crate::commands::check::execute(args, &cm, &mut sm).await
+        crate::commands::check::execute(args, &cm, &mut sm, crate::cli::OutputFormat::Table).await
     };
     action_result(result)
 }

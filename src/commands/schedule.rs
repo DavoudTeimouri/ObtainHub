@@ -188,7 +188,7 @@ pub async fn execute(
                 dry_run: false,
                 log: Some(log.display().to_string()),
             };
-            crate::commands::check::execute(check_args, config, state).await?;
+            crate::commands::check::execute(check_args, config, state, crate::cli::OutputFormat::Table).await?;
             config.get_mut().schedule.last_run = Some(chrono::Utc::now());
             config.save()?;
             println!("Report written to {}", log.display());

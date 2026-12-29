@@ -1,4 +1,5 @@
 use crate::core::{ConfigManager, StateManager};
+use crate::core::assets::safe_join;
 use crate::cli::RestoreArgs;
 use anyhow::Result;
 use serde::Deserialize;
@@ -164,11 +165,13 @@ fn restore_install_root(
 fn extract_zip_archive(archive_path: &Path, output_dir: &Path) -> Result<()> {
     let file = fs::File::open(archive_path)?;
     let mut archive = ZipArchive::new(file)?;
-    
+
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i)?;
-        let out_path = output_dir.join(entry.name());
-        
+        // Zip entries are attacker-controlled (restore archives can come from
+        // untrusted sources), so `../` traversal must fail closed via safe_join.
+        let out_path = safe_join(output_dir, Path::new(entry.name()))?;
+
         if entry.is_dir() {
             fs::create_dir_all(&out_path)?;
         } else {
@@ -179,7 +182,7 @@ fn extract_zip_archive(archive_path: &Path, output_dir: &Path) -> Result<()> {
             std::io::copy(&mut entry, &mut out_file)?;
         }
     }
-    
+
     Ok(())
 }
 

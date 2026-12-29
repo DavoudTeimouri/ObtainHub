@@ -389,6 +389,104 @@ pub async fn fetch_latest_release_optional(
     Ok(Some(release))
 }
 
+/// Fetch the latest GitHub release for a repo, returning `None` if the repo
+/// has no releases (HTTP 404). Retries on network/429/5xx errors via
+/// `execute_with_retry`. Shared by `ohub check`, `ohub install`, `ohub update`,
+/// `ohub rollback`, and the WebUI install/update endpoints.
+pub async fn fetch_github_latest_release(
+    repo: &str,
+    token: Option<&str>,
+    retry_config: &crate::utils::retry::RetryConfig,
+) -> Result<Option<RegistryRelease>> {
+    let url = format!("https://api.github.com/repos/{}/releases/latest", repo);
+    let token_clone = token.map(|s| s.to_string());
+
+    let result = crate::utils::retry::execute_with_retry(
+        retry_config,
+        move || {
+            let url = url.clone();
+            let token = token_clone.clone();
+            async move {
+                let mut req = github_get(&url);
+                if let Some(token) = token {
+                    req = req.with_header("Authorization", format!("Bearer {token}"));
+                }
+                let resp = req.send()?;
+
+                if resp.status_code == 404 {
+                    return Ok(None);
+                }
+
+                if resp.status_code == 403 {
+                    return Err(anyhow::anyhow!(
+                        "GitHub API rate limited or access denied (403). Set a token: ohub config set github_token <token>"
+                    ));
+                }
+
+                if !(resp.status_code >= 200 && resp.status_code < 300) {
+                    return Err(anyhow::anyhow!("GitHub API error: {}", resp.status_code));
+                }
+
+                let release: RegistryRelease = resp.json()?;
+                Ok(Some(release))
+            }
+        },
+        "fetch_github_latest_release",
+    )
+    .await?;
+
+    Ok(result)
+}
+
+/// Fetch a GitHub release by tag, returning `None` if the tag does not exist.
+/// Retries on network/429/5xx errors via `execute_with_retry`. Shared by
+/// `ohub rollback`, `ohub install --version`, `ohub update`, and WebUI.
+pub async fn fetch_github_release_by_tag(
+    repo: &str,
+    tag: &str,
+    token: Option<&str>,
+    retry_config: &crate::utils::retry::RetryConfig,
+) -> Result<Option<RegistryRelease>> {
+    let url = format!("https://api.github.com/repos/{}/releases/tags/{}", repo, tag);
+    let token_clone = token.map(|s| s.to_string());
+
+    let result = crate::utils::retry::execute_with_retry(
+        retry_config,
+        move || {
+            let url = url.clone();
+            let token = token_clone.clone();
+            async move {
+                let mut req = github_get(&url);
+                if let Some(token) = token {
+                    req = req.with_header("Authorization", format!("Bearer {token}"));
+                }
+                let resp = req.send()?;
+
+                if resp.status_code == 404 {
+                    return Ok(None);
+                }
+
+                if resp.status_code == 403 {
+                    return Err(anyhow::anyhow!(
+                        "GitHub API rate limited or access denied (403). Set a token: ohub config set github_token <token>"
+                    ));
+                }
+
+                if !(resp.status_code >= 200 && resp.status_code < 300) {
+                    return Err(anyhow::anyhow!("GitHub API error: {}", resp.status_code));
+                }
+
+                let release: RegistryRelease = resp.json()?;
+                Ok(Some(release))
+            }
+        },
+        "fetch_github_release_by_tag",
+    )
+    .await?;
+
+    Ok(result)
+}
+
 /// Crates.io registry implementation
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CratesIoRegistry;

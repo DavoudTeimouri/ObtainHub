@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc2] - 2026-12-29
+### Fixed
+- restore: zip-slip path traversal — guard zip entry extraction with safe_join so a malicious backup archive cannot write outside the target directory (src/commands/restore.rs)
+- WebUI install: verify SHA-256 checksum before installing (src/webui/routes.rs) — fail closed when verify_checksums is on and no digest is available, matching CLI ohub install behavior
+- config path: report the real state.json location (data_dir/ObtainHub/state.json) instead of home_dir/obtainhub/state.json (src/commands/config.rs)
+- WebUI resume_download: keep the bearer token so authenticated downloads can resume (src/webui/downloads.rs, src/webui/routes.rs)
+### Added
+- ohub check --outdated-only: emit machine-readable JSON output with checked/outdated/up_to_date/outdated_repos/errors (src/commands/check.rs, src/main.rs, src/commands/group.rs, src/commands/schedule.rs, src/webui/routes.rs)
+- Document RELEASE_PUBLIC_KEY_B64 build requirement for Ed25519 self-update signing (CONTRIBUTING.md)
+### Changed
+- Dedup fetch_latest_release/fetch_release_by_tag (~80 lines) into core::registries as fetch_github_latest_release/fetch_github_release_by_tag (src/core/registries.rs, src/commands/update.rs)
+- Dedup candidate-selection between --candidates and --all (~120 lines each) into shared choose_candidate_for_app/add_app_to_management helpers (src/commands/check.rs)
+
 ## [v3.0.73-rc1] - 2026-12-28
 ### Fixed
 - self_update: zip-slip path traversal — guard zip extraction with safe_join so a malicious release asset cannot write outside the install directory (src/commands/self_update.rs)

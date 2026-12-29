@@ -40,7 +40,7 @@ pub struct Cli {
     pub format: OutputFormat,
 }
 
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, clap::ValueEnum)]
 pub enum OutputFormat {
     Table,
     Json,
