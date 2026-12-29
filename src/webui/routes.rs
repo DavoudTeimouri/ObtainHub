@@ -1843,7 +1843,6 @@ pub async fn directory_usage(
 /// Get total and free disk space for a path (Windows).
 #[cfg(windows)]
 fn get_disk_space(path: &std::path::Path) -> (u64, u64) {
-    use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
 
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
