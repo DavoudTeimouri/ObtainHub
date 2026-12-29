@@ -889,12 +889,8 @@ pub(crate) fn read_exe_version(_exe_path: &std::path::Path) -> Option<String> {
 }
 
 async fn fetch_latest_release(repo: &str, token: Option<&str>, retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
-    let release = execute_with_retry(retry_config, || {
-        let repo = repo.to_string();
-        let token = token.map(|s| s.to_string());
-        async move {
-            crate::core::registries::fetch_latest_release_optional(&repo, token.as_deref()).await
-        }
+    let release = execute_with_retry(retry_config, || async move {
+        crate::core::registries::fetch_latest_release_optional(repo, token).await
     }, "fetch_latest_release").await?;
     Ok(release.map(|rls| GitHubRelease {
         tag_name: rls.tag_name,
@@ -917,14 +913,10 @@ async fn fetch_latest_release(repo: &str, token: Option<&str>, retry_config: &Re
 /// currently installed version is itself a pre-release so prerelease users
 /// track newer prerelease candidates.
 async fn fetch_latest_release_including_prerelease(repo: &str, token: Option<&str>, retry_config: &RetryConfig) -> Result<Option<GitHubRelease>> {
-    let release = execute_with_retry(retry_config, || {
-        let repo = repo.to_string();
-        let token = token.map(|s| s.to_string());
-        async move {
-            crate::core::registries::Registry::GitHub(
-                crate::core::registries::GitHubRegistry::new(),
-            ).fetch_latest_release_including_prerelease(&repo, token.as_deref()).await
-        }
+    let release = execute_with_retry(retry_config, || async move {
+        crate::core::registries::Registry::GitHub(
+            crate::core::registries::GitHubRegistry::new(),
+        ).fetch_latest_release_including_prerelease(repo, token).await
     }, "fetch_latest_release_including_prerelease").await?;
     Ok(Some(GitHubRelease {
         tag_name: release.tag_name,
