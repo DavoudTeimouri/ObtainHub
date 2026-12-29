@@ -619,7 +619,7 @@ pub(crate) async fn install_release(
         previous_version,
         previous_install_path: existing.as_ref().and_then(|e| e.previous_install_path.clone()),
         dependencies: existing.as_ref().map(|e| e.dependencies.clone()).unwrap_or_default(),
-        is_dependency: existing.map(|e| e.is_dependency).unwrap_or(false),
+        is_dependency: existing.as_ref().map(|e| e.is_dependency).unwrap_or(false),
         uninstaller: detected_uninstaller.or_else(|| existing.as_ref().and_then(|e| e.uninstaller.clone())),
         is_folder_app,
         ..Default::default()
