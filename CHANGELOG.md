@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc3] - 2026-12-29
+### Fixed
+- self_update: missing field `prerelease` — add `#[serde(default)]` to `RegistryRelease.prerelease/draft` so releases without those fields parse (src/core/registries.rs)
+- self_update: `RELEASE_PUBLIC_KEY_B64` required even for `--check-only` — move `init_public_key()` after the `check_only` early return so `ohub self-update --check-only` works without a signing key (src/commands/self_update.rs)
+- GitHub API 401: fail fast with a clear message telling the user to update their token instead of retrying forever (src/core/registries.rs)
+- check.rs: missing field `prerelease` — add `#[serde(default)]` to local `GitHubRelease.prerelease/draft` (src/commands/check.rs)
+
 ## [v3.0.73-rc2] - 2026-12-29
 ### Fixed
 - restore: zip-slip path traversal — guard zip entry extraction with safe_join so a malicious backup archive cannot write outside the target directory (src/commands/restore.rs)

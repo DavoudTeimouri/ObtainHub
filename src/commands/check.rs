@@ -19,8 +19,10 @@ use indicatif::{ProgressBar, ProgressStyle};
 struct GitHubRelease {
     tag_name: String,
     name: Option<String>,
-    prerelease: bool,
-    draft: bool,
+    #[serde(default)]
+    pub prerelease: bool,
+    #[serde(default)]
+    pub draft: bool,
     assets: Vec<GitHubAsset>,
     zipball_url: String,
     tarball_url: String,

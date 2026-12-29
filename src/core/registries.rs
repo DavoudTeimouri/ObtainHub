@@ -95,6 +95,30 @@ pub fn github_get_with_retry(url: &str, token: Option<&str>) -> Result<minreq::R
             continue;
         }
 
+        // 401 means the token is invalid or missing — fail fast with a clear
+        // message instead of retrying forever.
+        if resp.status_code == 401 {
+            if token.is_some() {
+                anyhow::bail!(
+                    "GitHub API returned 401 Unauthorized for {url}. Your GitHub token is invalid or expired. \
+                     Update it: ohub config set github_token <token>"
+                );
+            } else {
+                anyhow::bail!(
+                    "GitHub API returned 401 Unauthorized for {url}. \
+                     You need a GitHub token for this action. Set one: ohub config set github_token <token>"
+                );
+            }
+        }
+
+        // Any other 4xx means the request itself is bad, so no point retrying.
+        if (400..500).contains(&resp.status_code) {
+            anyhow::bail!(
+                "GitHub API error {} for {url}. Token may be invalid: ohub config set github_token <token>",
+                resp.status_code
+            );
+        }
+
         return Ok(resp);
     }
 }
@@ -139,7 +163,9 @@ pub struct RegistryRelease {
     #[serde(default = "default_tag_name")]
     pub tag_name: String,
     pub name: Option<String>,
+    #[serde(default)]
     pub prerelease: bool,
+    #[serde(default)]
     pub draft: bool,
     pub assets: Vec<RegistryAsset>,
     pub zipball_url: String,

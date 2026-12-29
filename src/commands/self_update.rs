@@ -193,6 +193,12 @@ pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &Sta
         return Ok(());
     }
 
+    // Initialize public key from environment (required unless signature verification
+    // is skipped). Required only when actually performing an update, not for check_only.
+    if !args.skip_signature {
+        init_public_key()?;
+    }
+
     // Find appropriate asset
     let assets = release["assets"].as_array().unwrap_or(&vec![]).to_vec();
     let target = get_target_triple();
