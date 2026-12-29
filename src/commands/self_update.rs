@@ -510,7 +510,7 @@ Start-Process '{exe}'
 
     for i in 0..archive.len() {
         let mut file = archive.by_index(i)?;
-        let outpath = safe_join(extract_dir, &file.mangled_name())?;
+        let outpath = safe_join(extract_dir, std::path::Path::new(file.mangled_name()))?;
 
         if file.is_dir() {
             fs::create_dir_all(&outpath)?;
