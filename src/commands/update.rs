@@ -441,6 +441,7 @@ pub(crate) async fn install_release(
                 size: Some(asset.size),
                 quiet,
                 overall_timeout_secs: None,
+                parallel_chunks: 4,
             },
             config,
         )

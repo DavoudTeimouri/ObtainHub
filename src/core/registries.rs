@@ -385,6 +385,7 @@ impl GitHubRegistry {
                 size: Some(asset.size),
                 quiet: false,
                 overall_timeout_secs: None,
+                parallel_chunks: 4,
             },
             config,
         )
@@ -675,6 +676,7 @@ impl CratesIoRegistry {
                 size: Some(asset.size),
                 quiet: false,
                 overall_timeout_secs: None,
+                parallel_chunks: 4,
             },
             config,
         )
@@ -750,6 +752,7 @@ impl GenericHttpRegistry {
                 size: Some(asset.size),
                 quiet: false,
                 overall_timeout_secs: None,
+                parallel_chunks: 4,
             },
             config,
         )

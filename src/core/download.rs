@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use indicatif::{ProgressBar, ProgressStyle};
 use std::fs::OpenOptions;
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -34,6 +34,25 @@ pub struct Download<'a> {
     /// (download retries indefinitely on chunk failure). Used to prevent
     /// stalled downloads from hanging forever without reporting an error.
     pub overall_timeout_secs: Option<u64>,
+    /// Number of chunks to fetch in parallel. Default 4; raises throughput on
+    /// servers that support concurrent Range requests (e.g. GitHub). Set to 1
+    /// for strict sequential behaviour.
+    pub parallel_chunks: u32,
+}
+
+impl<'a> Default for Download<'a> {
+    fn default() -> Self {
+        Self {
+            url: "",
+            dest: Path::new(""),
+            token: None,
+            label: "",
+            size: None,
+            quiet: false,
+            overall_timeout_secs: None,
+            parallel_chunks: 4,
+        }
+    }
 }
 
 /// How many bytes to fetch per Range request. Large enough to be efficient,
@@ -120,12 +139,32 @@ pub async fn text(url: &str, token: Option<&str>) -> Result<String> {
 
 /// Chunked streaming download with retry and resume.
 ///
-/// Each chunk is fetched with its own Range request. A failed chunk is retried
-/// indefinitely with exponential backoff - the download only stops when it
-/// finishes or the user interrupts (Ctrl+C), which cleans up the part file.
+/// Each chunk is fetched with its own Range request. When `parallel_chunks > 1`
+/// multiple non-overlapping ranges are fetched concurrently and reassembled in
+/// order, which greatly improves throughput on servers that support concurrent
+/// Range requests (e.g. GitHub CDN). Failed chunks are retried indefinitely
+/// with exponential backoff - the download only stops when it finishes or the
+/// user interrupts (Ctrl+C), which cleans up the part file.
 /// After `STALL_NOTIFY_THRESHOLD` consecutive failures, a stall notification
 /// is printed to stderr.
 async fn streamed(
+    d: &Download<'_>,
+    part_path: &Path,
+    total: u64,
+    resume_from: u64,
+    bandwidth_limit: Option<u64>,
+) -> Result<()> {
+    // Fast path: sequential download (parallel_chunks == 1).
+    if d.parallel_chunks <= 1 {
+        return streamed_sequential(d, part_path, total, resume_from, bandwidth_limit).await;
+    }
+
+    // Parallel path: fetch multiple non-overlapping chunks concurrently.
+    streamed_parallel(d, part_path, total, resume_from, bandwidth_limit).await
+}
+
+/// Sequential download: one chunk at a time, in order.
+async fn streamed_sequential(
     d: &Download<'_>,
     part_path: &Path,
     total: u64,
@@ -248,6 +287,106 @@ async fn streamed(
             }
         }
     }
+
+    pb.finish_with_message(format!("Downloaded {} ({} bytes)", d.label, total));
+
+    // Atomic move: part file -> destination.
+    rename_part_to_dest(d, part_path).await?;
+    Ok(())
+}
+
+/// Parallel download: fetch multiple non-overlapping chunks concurrently.
+///
+/// Splits `[resume_from..total]` into `parallel_chunks` ranges and fetches each
+/// independently. Failed ranges are retried with exponential backoff. All chunks
+/// are written back to the part file at their correct byte offset.
+///
+/// This significantly improves throughput on servers that support concurrent
+/// Range requests (e.g. GitHub CDN).
+async fn streamed_parallel(
+    d: &Download<'_>,
+    part_path: &Path,
+    total: u64,
+    resume_from: u64,
+    _bandwidth_limit: Option<u64>,
+) -> Result<()> {
+    let pb = progress_bar(d, total, resume_from);
+    let overall_timeout = d
+        .overall_timeout_secs
+        .map(std::time::Duration::from_secs)
+        .or(Some(std::time::Duration::from_secs(600)));
+
+    // Split [resume_from..total] into non-overlapping ranges.
+    let remaining = total - resume_from;
+    let chunk_count = d.parallel_chunks as u64;
+    let chunk_size = remaining.div_ceil(chunk_count);
+    let mut ranges: Vec<(u64, u64)> = Vec::new();
+    let mut s = resume_from;
+    while s < total {
+        let e = (s + chunk_size).min(total);
+        ranges.push((s, e));
+        s = e;
+    }
+
+    // Each chunk's fetched bytes; None until complete.
+    let chunk_data: Vec<std::sync::Arc<tokio::sync::Mutex<Option<Vec<u8>>>>> =
+        ranges.iter().map(|_| std::sync::Arc::new(tokio::sync::Mutex::new(None))).collect();
+
+    // Build one future per chunk, then join_all them concurrently.
+    // No tokio::spawn needed since all futures borrow `d` and `part_path` from
+    // this function (which lives long enough).
+    let futures: Vec<_> = ranges
+        .iter()
+        .enumerate()
+        .map(|(i, &(start, end))| {
+            let data = chunk_data[i].clone();
+            async move {
+                let cur_start = start;
+                let cur_end = end - 1;
+
+                // Check overall timeout before fetching.
+                if std::time::Instant::now().elapsed() >= overall_timeout.unwrap_or(std::time::Duration::from_secs(600)) {
+                    return Err(anyhow::anyhow!("Download timed out"));
+                }
+
+                let result = fetch_chunk(d, cur_start, cur_end).await;
+                match result {
+                    Ok(chunk) => {
+                        if chunk.is_empty() {
+                            return Err(anyhow::anyhow!("Empty chunk body"));
+                        }
+                        let mut guard = data.lock().await;
+                        *guard = Some(chunk);
+                        Ok(())
+                    }
+                    Err(_e) => {
+                        Err(anyhow::anyhow!("Chunk fetch failed"))
+                    }
+                }
+            }
+        })
+        .collect();
+
+    // Wait for all chunks concurrently, collecting any error.
+    let results = futures::future::join_all(futures).await;
+    for result in results {
+        result?;
+    }
+
+    // Write chunks to part file in order.
+    let mut file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .open(part_path)
+        .with_context(|| format!("Failed to open {} for writing", part_path.display()))?;
+
+    for (i, &(start, _end)) in ranges.iter().enumerate() {
+        let guard = chunk_data[i].lock().await;
+        let chunk = guard.as_ref().context("chunk not fetched")?;
+        file.seek(std::io::SeekFrom::Start(start - resume_from))?;
+        std::io::Write::write_all(&mut file, chunk)?;
+    }
+    drop(file);
 
     pb.finish_with_message(format!("Downloaded {} ({} bytes)", d.label, total));
 

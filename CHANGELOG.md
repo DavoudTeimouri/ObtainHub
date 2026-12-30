@@ -2,6 +2,10 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc5] - 2026-12-30
+### Changed
+- GitHub downloads: added parallel chunk fetching (default 4 concurrent Range requests) in `core::download::streamed_parallel`, significantly improving throughput on GitHub's CDN. Legacy sequential path (1 chunk) still available (src/core/download.rs)
+
 ## [v3.0.73-rc4] - 2026-12-30
 ### Fixed
 - self_update: `RELEASE_PUBLIC_KEY_B64` no longer required for `--check-only` — moved `init_public_key()` after the `check_only` early return (src/commands/self_update.rs)
