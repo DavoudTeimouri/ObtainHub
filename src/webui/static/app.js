@@ -675,6 +675,8 @@ class ObtainHubUI {
         let progressHtml = '';
         let btnsDisabled = '';
         let rowStatus = app.status || 'unknown';
+        const noToken = !this.config?.has_token;
+        const alreadyCurrent = app.update_available === false || !app.latest_version;
         if (updating) {
           progressHtml = '<br><span class="update-progress">Updating: ' + updating.status + '</span>';
           btnsDisabled = ' disabled';
@@ -689,11 +691,15 @@ class ObtainHubUI {
           '<td>' + updateBadge + '</td>' +
           '<td>' + this.formatRelativeTime(app.installed_at) + '</td>' +
           '<td>' + this.formatRelativeTime(app.updated_at) + '</td>' +
+          let checkDisabled = btnsDisabled;
+          let updateDisabled = btnsDisabled || (noToken ? ' disabled' : '') || (alreadyCurrent ? ' disabled' : '');
+          let uninstallDisabled = btnsDisabled || (noToken ? ' disabled' : '');
+          let removeDisabled = btnsDisabled || (noToken ? ' disabled' : '');
           '<td class="actions-cell">' +
-            '<button class="action-btn action-check"' + btnsDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Check</button> ' +
-            '<button class="action-btn action-update"' + btnsDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Update</button> ' +
-            '<button class="action-btn action-uninstall"' + btnsDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Uninstall</button> ' +
-            '<button class="action-btn btn-danger action-remove"' + btnsDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Remove</button>' +
+            '<button class="action-btn action-check"' + checkDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Check</button> ' +
+            '<button class="action-btn action-update"' + updateDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Update</button> ' +
+            '<button class="action-btn action-uninstall"' + uninstallDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Uninstall</button> ' +
+            '<button class="action-btn btn-danger action-remove"' + removeDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Remove</button>' +
           '</td>';
         tbody.appendChild(tr);
       });
@@ -736,6 +742,22 @@ class ObtainHubUI {
 
   // GitHub API actions need a token — remind and guide instead of failing.
   // If auth is not required (no --auth and no token configured), proceed without token.
+  showStatus(label, detail) {
+    const bar = document.getElementById('statusBar');
+    const lbl = document.getElementById('statusLabel');
+    const det = document.getElementById('statusDetail');
+    if (bar && lbl && det) {
+      lbl.textContent = label;
+      det.textContent = detail || '';
+      bar.style.display = 'flex';
+    }
+  }
+
+  hideStatus() {
+    const bar = document.getElementById('statusBar');
+    if (bar) bar.style.display = 'none';
+  }
+
   async requireToken() {
     if (!this.authRequired) return true;
     try {
@@ -893,6 +915,7 @@ class ObtainHubUI {
       }
 
       // Start the update in the background; returns a job ID immediately.
+      this.showStatus('Updating', repo);
       const startRes = await this.api('/apps/update', {
         method: 'POST',
         body: { repo: repo, asset: selectedAsset ? selectedAsset.name : null },
@@ -924,6 +947,7 @@ class ObtainHubUI {
       // Poll for download progress — 3s interval, updates all active jobs.
       const pollAll = async () => {
         for (let i = 0; i < 120; i++) { // poll up to ~6 minutes
+          if (this.updatingApps.size === 0) break; // nothing left to track
           let allDone = true;
           const activeList = [];
           for (const [r, info] of this.updatingApps.entries()) {
@@ -1035,8 +1059,7 @@ class ObtainHubUI {
         await this.api('/apps/check', { method: 'POST', body: { repo: a.repo, prerelease, reset: reset ? true : undefined } }).catch(() => {});
       }
       this.showToast('Update check complete for all apps', 'success');
-      const fresh = await this.api('/apps');
-      this.installedApps = fresh || [];
+      await this.loadApps(); // refresh the Managed Apps list so update states show there too
       this.renderCheckResults(this.installedApps);
     } catch (err) {
       this.showToast('Check failed: ' + err.message, 'error');
@@ -1061,6 +1084,7 @@ class ObtainHubUI {
       this.showToast('Checked: ' + repo, 'success');
       const fresh = await this.api('/apps');
       this.installedApps = fresh || [];
+      await this.loadApps(); // sync Managed Apps table with latest check state
       this.renderCheckResults(this.installedApps);
     } catch (err) {
       this.showToast('Check failed: ' + err.message, 'error');
@@ -1330,19 +1354,36 @@ class ObtainHubUI {
             input.value = f.value;
             input.id = 'cfg_' + f.key;
             if (f.step) input.step = f.step;
-            // Browse button for directory fields (Windows only)
+            // Open and Select buttons for directory fields (Windows only)
             if ((f.key === 'install_dir' || f.key === 'download_dir' || f.key === 'shim_dir') && navigator.platform.toString().includes('Win')) {
-              const browse = document.createElement('button');
-              browse.type = 'button';
-              browse.className = 'btn btn-secondary btn-sm';
-              browse.textContent = 'Open…';
-              browse.title = 'Pick a folder';
-              browse.onclick = () => this.browseFolder(input);
+              const openBtn = document.createElement('button');
+              openBtn.type = 'button';
+              openBtn.className = 'btn btn-secondary btn-sm';
+              openBtn.textContent = 'Open';
+              openBtn.title = 'Open in Windows File Explorer';
+              openBtn.onclick = async () => {
+                const path = input.value || f.value;
+                if (!path) { this.showToast('No directory set', 'warning'); return; }
+                try {
+                  await this.api('/config/open-folder', { method: 'POST', body: { path } });
+                } catch (e) {
+                  this.showToast('Failed to open folder: ' + e.message, 'error');
+                }
+              };
+
+              const selectBtn = document.createElement('button');
+              selectBtn.type = 'button';
+              selectBtn.className = 'btn btn-secondary btn-sm';
+              selectBtn.textContent = 'Select';
+              selectBtn.title = 'Pick a folder';
+              selectBtn.onclick = () => this.browseFolder(input);
+
               dd.style.display = 'flex';
               dd.style.gap = '6px';
               dd.style.alignItems = 'center';
               dd.appendChild(input);
-              dd.appendChild(browse);
+              dd.appendChild(openBtn);
+              dd.appendChild(selectBtn);
             } else {
               dd.appendChild(input);
             }
@@ -1822,11 +1863,14 @@ class ObtainHubUI {
       if (!tbody) return;
 
       if (!downloads || downloads.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No downloads yet</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No active downloads</td></tr>';
         return;
       }
       tbody.innerHTML = '';
 
+      const hasActive = downloads.some(dl => dl.status === 'downloading' || dl.status === 'stalled' || dl.status === 'paused');
+      if (hasActive && !this.pollInterval) this.startDownloadsPoll();
+      if (!hasActive) this.stopDownloadsPoll();
       downloads.forEach(dl => {
         const pct = dl.total && dl.total > 0 ? Math.round((dl.downloaded / dl.total) * 100) : 0;
         const status = (dl.status || 'pending').toLowerCase();

@@ -34,11 +34,6 @@ fn init_public_key() -> Result<()> {
 }
 
 pub async fn execute(args: SelfUpdateArgs, _config: &ConfigManager, _state: &StateManager, retry_config: &RetryConfig) -> Result<()> {
-    // Initialize public key from environment (required unless signature verification is skipped).
-    if !args.skip_signature {
-        init_public_key()?;
-    }
-
     // Stop the WebUI server if it's running, so the binary can be replaced.
     // Skip when called in check-only mode (from WebUI "check for updates")
     // to avoid killing the WebUI server itself.

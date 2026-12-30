@@ -243,7 +243,7 @@ fn download_inner(run: &DownloadRun<'_>) -> anyhow::Result<()> {
         .open(part_path)
         .with_context(|| format!("Failed to open {} for append", part_path.display()))?;
     let mut start: u64 = resume_from;
-    let window_start = Instant::now();
+    let mut window_start = Instant::now();
     let mut window_bytes: u64 = 0;
     let mut consecutive_failures: u32 = 0;
     let mut _consecutive_empty_chunks: u32 = 0;
@@ -450,6 +450,7 @@ fn download_inner(run: &DownloadRun<'_>) -> anyhow::Result<()> {
                 if tot > 0 { j.total = tot; }
             });
             window_bytes = 0;
+            window_start = now; // reset so next interval measures only its own bytes
         }
 
         if total > 0 && start >= total { break; }
@@ -487,6 +488,39 @@ pub async fn list_downloads(
     let mut jobs: Vec<DownloadJob> = map.values().cloned().collect();
     jobs.sort_by(|a, b| a.label.cmp(&b.label));
     Json(jobs)
+}
+
+/// List completed (finished) download files for the completed-files tab.
+pub async fn completed_downloads(
+    State(app_state): State<Arc<super::AppState>>,
+) -> impl IntoResponse {
+    let config_manager = app_state.config_manager.lock().await;
+    let download_dir = config_manager.get().download_dir.clone();
+    drop(config_manager);
+
+    let mut completed: Vec<serde_json::Value> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&download_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file() && !path.extension().map(|e| e == "part").unwrap_or(false) {
+                if let Ok(meta) = path.metadata() {
+                    completed.push(serde_json::json!({
+                        "name": path.file_name().unwrap_or_default().to_string_lossy(),
+                        "path": path.to_string_lossy(),
+                        "size": meta.len(),
+                        "modified": meta.modified().ok().map(|t| t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()),
+                    }));
+                }
+            }
+        }
+        completed.sort_by(|a, b| {
+            let am = a["modified"].as_u64().unwrap_or(0);
+            let bm = b["modified"].as_u64().unwrap_or(0);
+            bm.cmp(&am) // newest first
+        });
+    }
+
+    Json(completed)
 }
 
 /// Cancel a download by ID.

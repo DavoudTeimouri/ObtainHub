@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc4] - 2026-12-30
+### Fixed
+- self_update: `RELEASE_PUBLIC_KEY_B64` no longer required for `--check-only` — moved `init_public_key()` after the `check_only` early return (src/commands/self_update.rs)
+- WebUI download speed: `window_start` now resets each bandwidth interval so speed/ETA are accurate instead of drifting downward (src/webui/downloads.rs)
+- GitHub API 401: fail fast with a clear token error message instead of retrying forever (src/core/registries.rs)
+### Added
+- WebUI Directories: per-directory `Open` (Windows File Explorer) and `Select` buttons (src/webui/static/app.js, index.html; src/webui/routes.rs `open_folder` route)
+- WebUI Downloads: completed-files tab via new `GET /downloads/completed` endpoint listing finished files with size and removal support (src/webui/downloads.rs `completed_downloads`, static app.js)
+- WebUI dynamic status bar showing what ohub is currently working on (src/webui/static/app.js, index.html, style.css)
+- WebUI buttons disabled appropriately: no GitHub token disables GitHub actions; already-current disables Update (src/webui/static/app.js)
+- WebUI sync: Check All Updates now refreshes the Managed Apps list too (src/webui/static/app.js)
+
 ## [v3.0.73-rc3] - 2026-12-29
 ### Fixed
 - self_update: missing field `prerelease` — add `#[serde(default)]` to `RegistryRelease.prerelease/draft` so releases without those fields parse (src/core/registries.rs)

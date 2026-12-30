@@ -143,6 +143,7 @@ pub async fn run_webui(
         // Protected write routes (auth middleware applied below)
         .route("/config", axum::routing::put(routes::put_config))
         .route("/config/browse-folder", axum::routing::post(routes::browse_folder))
+        .route("/config/open-folder", axum::routing::post(routes::open_folder))
         .route("/config/github-token", axum::routing::delete(routes::delete_github_token))
         .route("/apps/link-repo", axum::routing::post(routes::link_repo))
         .route("/apps", axum::routing::post(routes::post_app))
@@ -170,6 +171,7 @@ pub async fn run_webui(
         .route("/downloads/:id/resume", axum::routing::post(downloads::resume_download))
         .route("/downloads/:id/remove", axum::routing::post(downloads::remove_download))
         .route("/downloads/:id/open-folder", axum::routing::post(downloads::open_download_folder))
+        .route("/downloads/completed", axum::routing::get(downloads::completed_downloads))
         // Protected update check
         .route("/update-check", axum::routing::post(downloads::update_check))
         // Protected diagnostics: full state export and schedule log tail

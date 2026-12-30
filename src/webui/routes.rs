@@ -819,6 +819,46 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) { $fb.SelectedPath } el
     }
 }
 
+/// Windows only. Opens a folder path in Windows File Explorer.
+pub async fn open_folder(
+    State(_app_state): State<std::sync::Arc<crate::webui::AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> impl IntoResponse {
+    if !cfg!(windows) {
+        return (
+            StatusCode::NOT_IMPLEMENTED,
+            Json(serde_json::json!({"error": "open folder available on Windows only"})),
+        )
+            .into_response();
+    }
+
+    let path = body["path"].as_str().unwrap_or("");
+    if path.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": "no path provided"})),
+        )
+            .into_response();
+    }
+
+    let path = path.to_string();
+    match std::process::Command::new("explorer.exe")
+        .arg(&path)
+        .spawn()
+    {
+        Ok(_) => (
+            StatusCode::OK,
+            Json(serde_json::json!({"opened": true, "path": path})),
+        )
+            .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": format!("failed to open folder: {e}")})),
+        )
+            .into_response(),
+    }
+}
+
 // ---------- App actions (same engines as the CLI commands) ----------
 
 #[derive(Deserialize)]
