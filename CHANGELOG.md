@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc6] - 2026-12-30
+### Fixed
+- WebUI buttons not responding — all `<button>` elements now use `type="button"` to prevent accidental form submission (default `submit` type triggered page reloads instead of JS handlers)
+- Affected: Check/Update/Uninstall/Remove app actions, Install/Manage buttons, Remove source, Downloads pause/resume/stop/remove/open-folder, candidate Add buttons, toast close
+
 ## [v3.0.73-rc5] - 2026-12-30
 ### Changed
 - GitHub downloads: added parallel chunk fetching (default 4 concurrent Range requests) in `core::download::streamed_parallel`, significantly improving throughput on GitHub's CDN. Legacy sequential path (1 chunk) still available (src/core/download.rs)

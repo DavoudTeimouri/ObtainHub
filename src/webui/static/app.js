@@ -538,7 +538,7 @@ class ObtainHubUI {
     toast.innerHTML = `
       <div class="toast-icon">${this.getToastIcon(type)}</div>
       <div class="toast-message">${this.escapeHtml(message)}</div>
-      <button class="toast-close">&times;</button>
+      <button type="button" class="toast-close">&times;</button>
     `;
     toast.querySelector('.toast-close').onclick = () => toast.remove();
     container.appendChild(toast);
@@ -696,10 +696,10 @@ class ObtainHubUI {
           let uninstallDisabled = btnsDisabled || (noToken ? ' disabled' : '');
           let removeDisabled = btnsDisabled || (noToken ? ' disabled' : '');
           '<td class="actions-cell">' +
-            '<button class="action-btn action-check"' + checkDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Check</button> ' +
-            '<button class="action-btn action-update"' + updateDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Update</button> ' +
-            '<button class="action-btn action-uninstall"' + uninstallDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Uninstall</button> ' +
-            '<button class="action-btn btn-danger action-remove"' + removeDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Remove</button>' +
+            '<button type="button" class="action-btn action-check"' + checkDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Check</button> ' +
+            '<button type="button" class="action-btn action-update"' + updateDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Update</button> ' +
+            '<button type="button" class="action-btn action-uninstall"' + uninstallDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Uninstall</button> ' +
+            '<button type="button" class="action-btn btn-danger action-remove"' + removeDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Remove</button>' +
           '</td>';
         tbody.appendChild(tr);
       });
@@ -803,7 +803,7 @@ class ObtainHubUI {
             '<td>' + this.escapeHtml(r.language || '-') + '</td>' +
             '<td>' + this.formatRelativeTime(r.published_at || r.updated_at) + '</td>' +
             '<td><span class="badge ' + (installed ? 'badge-success' : 'badge-neutral') + '">' + (installed ? 'Installed' : '-') + '</span></td>' +
-            '<td><button class="action-btn action-btn-primary action-install" data-repo="' + this.escapeHtmlAttr(repo) + '">' + (installed ? 'Manage' : 'Install') + '</button></td>';
+            '<td><button type="button" class="action-btn action-btn-primary action-install" data-repo="' + this.escapeHtmlAttr(repo) + '">' + (installed ? 'Manage' : 'Install') + '</button></td>';
           tbody.appendChild(tr);
         });
       }
@@ -1117,7 +1117,7 @@ class ObtainHubUI {
         '<td><code style="color:var(--success);font-weight:600">' + this.escapeHtml(app.latest_version || '') + '</code></td>' +
         '<td><span class="badge badge-update">Update available</span></td>' +
         '<td><span class="badge badge-' + statusClass + '">' + this.escapeHtml(app.status) + '</span></td>' +
-        '<td><button class="action-btn btn-primary action-check-update" data-repo="' + this.escapeHtmlAttr(repo) + '">Update</button></td>';
+        '<td><button type="button" class="action-btn btn-primary action-check-update" data-repo="' + this.escapeHtmlAttr(repo) + '">Update</button></td>';
       tbody.appendChild(tr);
     });
   }
@@ -1587,7 +1587,7 @@ class ObtainHubUI {
           '<td><code>' + name + '</code></td>' +
           '<td><code style="font-size:0.78rem;">' + this.escapeHtml(src.url) + '</code></td>' +
           '<td><span class="badge ' + (src.enabled ? 'badge-success' : 'badge-neutral') + '">' + (src.enabled ? 'Enabled' : 'Disabled') + '</span></td>' +
-          '<td><button class="action-btn btn-danger action-remove-source" data-name="' + this.escapeHtmlAttr(name) + '">Remove</button></td>';
+          '<td><button type="button" class="action-btn btn-danger action-remove-source" data-name="' + this.escapeHtmlAttr(name) + '">Remove</button></td>';
         tbody.appendChild(tr);
       });
     } catch (err) {
@@ -1645,7 +1645,7 @@ class ObtainHubUI {
         '<td>' + this.escapeHtml(c.version || 'unknown') + '</td>' +
         '<td><code style="font-size:0.75rem;">' + this.escapeHtml(c.install_path || '-') + '</code></td>' +
         '<td>' + candList + '</td>' +
-        '<td><button class="action-btn btn-primary action-pick-candidate" data-index="' + i + '">Add</button></td>';
+        '<td><button type="button" class="action-btn btn-primary action-pick-candidate" data-index="' + i + '">Add</button></td>';
       tbody.appendChild(tr);
     });
     this.applyTableFilters();
@@ -1881,21 +1881,21 @@ class ObtainHubUI {
         // Build action buttons based on status
         let actionsHtml = '<td class="actions-cell">';
         if (status === 'downloading' || status === 'stalled') {
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.pause_download(\'' + this.escapeHtml(dl.id) + '\')" title="Pause">Pause</button> ';
-          actionsHtml += '<button class="btn btn-danger btn-sm" onclick="app.stop_download(\'' + this.escapeHtml(dl.id) + '\')" title="Stop">Stop</button> ';
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove" disabled>Remove</button>';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.pause_download(\'' + this.escapeHtml(dl.id) + '\')" title="Pause">Pause</button> ';
+          actionsHtml += '<button type="button" class="btn btn-danger btn-sm" onclick="app.stop_download(\'' + this.escapeHtml(dl.id) + '\')" title="Stop">Stop</button> ';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove" disabled>Remove</button>';
         } else if (status === 'paused') {
-          actionsHtml += '<button class="btn btn-primary btn-sm" onclick="app.resume_download(\'' + this.escapeHtml(dl.id) + '\')" title="Resume">Resume</button> ';
-          actionsHtml += '<button class="btn btn-danger btn-sm" onclick="app.stop_download(\'' + this.escapeHtml(dl.id) + '\')" title="Stop">Stop</button> ';
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove">Remove</button> ';
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.open_download_folder(\'' + this.escapeHtml(dl.id) + '\')" title="Open folder">Open folder</button>';
+          actionsHtml += '<button type="button" class="btn btn-primary btn-sm" onclick="app.resume_download(\'' + this.escapeHtml(dl.id) + '\')" title="Resume">Resume</button> ';
+          actionsHtml += '<button type="button" class="btn btn-danger btn-sm" onclick="app.stop_download(\'' + this.escapeHtml(dl.id) + '\')" title="Stop">Stop</button> ';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove">Remove</button> ';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.open_download_folder(\'' + this.escapeHtml(dl.id) + '\')" title="Open folder">Open folder</button>';
         } else if (status === 'completed') {
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove">Remove</button> ';
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.open_download_folder(\'' + this.escapeHtml(dl.id) + '\')" title="Open folder">Open folder</button>';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove">Remove</button> ';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.open_download_folder(\'' + this.escapeHtml(dl.id) + '\')" title="Open folder">Open folder</button>';
         } else if (status === 'error' || status === 'cancelled') {
-          actionsHtml += '<button class="btn btn-primary btn-sm" onclick="app.resume_download(\'' + this.escapeHtml(dl.id) + '\')" title="Resume">Resume</button> ';
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove">Remove</button> ';
-          actionsHtml += '<button class="btn btn-secondary btn-sm" onclick="app.open_download_folder(\'' + this.escapeHtml(dl.id) + '\')" title="Open folder">Open folder</button>';
+          actionsHtml += '<button type="button" class="btn btn-primary btn-sm" onclick="app.resume_download(\'' + this.escapeHtml(dl.id) + '\')" title="Resume">Resume</button> ';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.remove_download(\'' + this.escapeHtml(dl.id) + '\')" title="Remove">Remove</button> ';
+          actionsHtml += '<button type="button" class="btn btn-secondary btn-sm" onclick="app.open_download_folder(\'' + this.escapeHtml(dl.id) + '\')" title="Open folder">Open folder</button>';
         } else if (status === 'cancelling') {
           actionsHtml += '<span class="text-muted">Cancelling...</span>';
         } else {
