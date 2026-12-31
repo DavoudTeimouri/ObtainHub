@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc8] - 2026-12-31
+### Fixed
+- WebUI: `applyLock()` no longer disables read-only `.btn-primary`/`.btn-danger` buttons (Doctor, State Export, Logs, Config Save) — scope narrowed to `button[type="submit"]` and `.action-btn` only (src/webui/static/app.js)
+- WebUI: all non-form `<button>` elements now use `type="button"` to prevent accidental form submission / page reload (src/webui/static/index.html)
+
 ## [v3.0.73-rc7] - 2026-12-31
 ### Fixed
 - Download: `expected_checksum` field on `Download` so callers can pass expected SHA-256 for resume verification (src/core/download.rs)
