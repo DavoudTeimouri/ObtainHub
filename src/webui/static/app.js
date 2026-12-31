@@ -682,6 +682,10 @@ class ObtainHubUI {
           btnsDisabled = ' disabled';
           rowStatus = 'updating';
         }
+        let checkDisabled = btnsDisabled;
+        let updateDisabled = btnsDisabled || (noToken ? ' disabled' : '') || (alreadyCurrent ? ' disabled' : '');
+        let uninstallDisabled = btnsDisabled || (noToken ? ' disabled' : '');
+        let removeDisabled = btnsDisabled || (noToken ? ' disabled' : '');
         tr.innerHTML =
           '<td><code>' + repo + '</code></td>' +
           '<td>' + this.escapeHtml(app.name) + '</td>' +
@@ -691,10 +695,6 @@ class ObtainHubUI {
           '<td>' + updateBadge + '</td>' +
           '<td>' + this.formatRelativeTime(app.installed_at) + '</td>' +
           '<td>' + this.formatRelativeTime(app.updated_at) + '</td>' +
-          let checkDisabled = btnsDisabled;
-          let updateDisabled = btnsDisabled || (noToken ? ' disabled' : '') || (alreadyCurrent ? ' disabled' : '');
-          let uninstallDisabled = btnsDisabled || (noToken ? ' disabled' : '');
-          let removeDisabled = btnsDisabled || (noToken ? ' disabled' : '');
           '<td class="actions-cell">' +
             '<button type="button" class="action-btn action-check"' + checkDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Check</button> ' +
             '<button type="button" class="action-btn action-update"' + updateDisabled + ' data-repo="' + this.escapeHtmlAttr(repo) + '">Update</button> ' +

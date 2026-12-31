@@ -368,9 +368,7 @@ code {
 /* Locked (pre-login) state: read-only viewing stays usable. */
 body.locked .signin-hint { display: block; }
 body.locked main .page button[type="submit"],
-body.locked main .page .action-btn,
-body.locked main .page .btn-primary,
-body.locked main .page .btn-danger {
+body.locked main .page .action-btn {
   opacity: 0.5;
   cursor: not-allowed;
 }
