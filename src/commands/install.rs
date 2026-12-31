@@ -750,6 +750,7 @@ async fn install_from_url(args: &InstallArgs, url: &str, custom_install_path: Op
             quiet: false,
             overall_timeout_secs: None,
             parallel_chunks: 4,
+            expected_checksum: None,
         },
         config,
     )

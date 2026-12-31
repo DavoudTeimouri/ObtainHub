@@ -156,7 +156,7 @@ pub async fn put_config(
     State(app_state): State<std::sync::Arc<crate::webui::AppState>>,
     Json(payload): Json<ConfigUpdate>,
 ) -> impl IntoResponse {
-    // Clone the config manager handle so we can drop the lock before save.
+    // Clone the config manager handle.
     let config_manager = app_state.config_manager.clone();
     {
         let mut cm = config_manager.lock().await;
@@ -213,14 +213,13 @@ pub async fn put_config(
         if let Some(v) = payload.schedule_run_on_startup {
             config.schedule.run_on_startup = v;
         }
-    } // lock dropped here
-
-    // Save outside the lock so other requests aren't blocked.
-    let cm = config_manager.lock().await;
-    if let Err(e) = cm.save() {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
-            "error": format!("Failed to save config: {e}")
-        }))).into_response();
+        // Hold the lock across mutate+save so a concurrent request cannot
+        // overwrite this request's changes between unlock and save.
+        if let Err(e) = cm.save() {
+            return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
+                "error": format!("Failed to save config: {e}")
+            }))).into_response();
+        }
     }
 
     (StatusCode::OK, Json(serde_json::json!({"status": "updated"}))).into_response()
@@ -1062,7 +1061,8 @@ pub async fn install_app(
             token_for_spawn.clone(),
             cancel,
             None,
-            None, // no overall timeout — slow connections can take hours; user cancels via Cancel button
+            Some(config_manager.lock().await.get().timeout_seconds),
+            // overall timeout from config — slow connections can still be cancelled via Cancel button
             Some(asset.size), // known asset size from GitHub API
             0, // resume_from: start from beginning
         );
@@ -1554,7 +1554,8 @@ pub async fn update_app(
             token_for_spawn.clone(),
             cancel,
             None,
-            None, // no overall timeout — slow connections can take hours; user cancels via Cancel button
+            Some(config_manager.lock().await.get().timeout_seconds),
+            // overall timeout from config — slow connections can still be cancelled via Cancel button
             Some(asset.size), // known asset size from GitHub API
             0, // resume_from: start from beginning
         );
@@ -1856,9 +1857,9 @@ pub struct LoginBody {
 }
 
 /// Insert a session token and return it.
-fn issue_session(app_state: &std::sync::Arc<crate::webui::AppState>) -> String {
+async fn issue_session(app_state: &std::sync::Arc<crate::webui::AppState>) -> String {
     let token = uuid::Uuid::new_v4().to_string();
-    app_state.sessions.lock().unwrap().insert(token.clone());
+    app_state.sessions.lock().await.insert(token.clone());
     token
 }
 
@@ -1937,7 +1938,7 @@ pub async fn login(
     };
     match verified_user {
         Some(user) => {
-            let token = issue_session(&app_state);
+            let token = issue_session(&app_state).await;
             (StatusCode::OK, Json(serde_json::json!({"token": token, "user": user}))).into_response()
         }
         None => (StatusCode::UNAUTHORIZED, Json(serde_json::json!({

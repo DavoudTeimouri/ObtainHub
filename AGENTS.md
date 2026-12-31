@@ -42,7 +42,7 @@ candidate first: tag `vX.Y.Z-rc1`, install and confirm it works, then cut
 Do not claim success from a self-report. Run it:
 
 ```bash
-cargo test                      # 58 tests expected green
+cargo test                      # 69 tests expected green
 cargo check                     # zero errors
 makensis installer/ObtainHub.nsi # must emit zero warnings
 ```

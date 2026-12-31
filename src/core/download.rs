@@ -38,6 +38,11 @@ pub struct Download<'a> {
     /// servers that support concurrent Range requests (e.g. GitHub). Set to 1
     /// for strict sequential behaviour.
     pub parallel_chunks: u32,
+    /// Expected SHA-256 of the completed download. When set and the part file
+    /// is already complete-sized, it is verified before the part file is
+    /// renamed to the destination. Callers that verify checksums separately
+    /// after download pass `None`.
+    pub expected_checksum: Option<String>,
 }
 
 impl<'a> Default for Download<'a> {
@@ -51,6 +56,7 @@ impl<'a> Default for Download<'a> {
             quiet: false,
             overall_timeout_secs: None,
             parallel_chunks: 4,
+            expected_checksum: None,
         }
     }
 }
@@ -111,7 +117,18 @@ pub async fn to_file(d: &Download<'_>, config: &ConfigManager) -> Result<()> {
         0
     };
     if resume_from >= total {
-        // Already complete - nothing to do.
+        // Already complete - verify checksum if one was provided, then rename.
+        if let Some(expected) = &d.expected_checksum {
+            let actual = std::fs::read(&part_path)
+                .and_then(|bytes| Ok(crate::core::assets::calculate_sha256_bytes(&bytes)))?;
+            if !expected.eq_ignore_ascii_case(&actual) {
+                anyhow::bail!(
+                    "Checksum mismatch for part file: expected {}, got {}",
+                    expected,
+                    actual
+                );
+            }
+        }
         rename_part_to_dest(d, &part_path).await?;
         return Ok(());
     }
@@ -308,7 +325,7 @@ async fn streamed_parallel(
     part_path: &Path,
     total: u64,
     resume_from: u64,
-    _bandwidth_limit: Option<u64>,
+    bandwidth_limit: Option<u64>,
 ) -> Result<()> {
     let pb = progress_bar(d, total, resume_from);
     let overall_timeout = d
@@ -344,23 +361,74 @@ async fn streamed_parallel(
                 let cur_start = start;
                 let cur_end = end - 1;
 
-                // Check overall timeout before fetching.
-                if std::time::Instant::now().elapsed() >= overall_timeout.unwrap_or(std::time::Duration::from_secs(600)) {
-                    return Err(anyhow::anyhow!("Download timed out"));
-                }
+                // Overall timeout: re-check on every retry so a slow chunk
+                // cannot exceed the deadline without being caught.
+                let mut backoff_ms = INITIAL_BACKOFF_MS;
+                let mut consecutive_failures: u32 = 0;
 
-                let result = fetch_chunk(d, cur_start, cur_end).await;
-                match result {
-                    Ok(chunk) => {
-                        if chunk.is_empty() {
-                            return Err(anyhow::anyhow!("Empty chunk body"));
+                loop {
+                    if let Some(timeout) = overall_timeout {
+                        if std::time::Instant::now().elapsed() >= timeout {
+                            return Err(anyhow::anyhow!(
+                                "Download timed out after {} seconds",
+                                timeout.as_secs()
+                            ));
                         }
-                        let mut guard = data.lock().await;
-                        *guard = Some(chunk);
-                        Ok(())
                     }
-                    Err(_e) => {
-                        Err(anyhow::anyhow!("Chunk fetch failed"))
+
+                    let result = fetch_chunk(d, cur_start, cur_end).await;
+                    match result {
+                        Ok(chunk) => {
+                            if chunk.is_empty() {
+                                consecutive_failures += 1;
+                                if consecutive_failures % STALL_NOTIFY_THRESHOLD == 0 {
+                                    eprintln!(
+                                        "Download stalled at {}/{} bytes ({} consecutive failures). \
+                                         Retrying in {}s... (press Ctrl+C to stop)",
+                                        cur_start,
+                                        total,
+                                        consecutive_failures,
+                                        backoff_ms / 1000
+                                    );
+                                }
+                                let delay = Duration::from_millis(backoff_ms);
+                                tokio::time::sleep(delay).await;
+                                backoff_ms = (backoff_ms as f64 * 1.5) as u64;
+                                backoff_ms = backoff_ms.min(MAX_BACKOFF_MS);
+                                continue;
+                            }
+                            let mut guard = data.lock().await;
+                            let chunk_len = chunk.len();
+                            *guard = Some(chunk);
+                            // Honor the configured bandwidth limit (bytes/sec).
+                            if let Some(limit) = bandwidth_limit {
+                                if limit > 0 {
+                                    tokio::time::sleep(Duration::from_secs_f64(
+                                        chunk_len as f64 / limit as f64,
+                                    ))
+                                    .await;
+                                }
+                            }
+                            return Ok(());
+                        }
+                        Err(_e) => {
+                            consecutive_failures += 1;
+                            if consecutive_failures % STALL_NOTIFY_THRESHOLD == 0 {
+                                eprintln!(
+                                    "Download stalled at {}/{} bytes ({} consecutive failures). \
+                                     Retrying in {}s... (press Ctrl+C to stop)",
+                                    cur_start,
+                                    total,
+                                    consecutive_failures,
+                                    backoff_ms / 1000
+                                );
+                            }
+                            let delay = Duration::from_millis(backoff_ms);
+                            tokio::time::sleep(delay).await;
+                            backoff_ms = (backoff_ms as f64 * 1.5) as u64;
+                            backoff_ms = backoff_ms.min(MAX_BACKOFF_MS);
+                            continue;
+                        }
                     }
                 }
             }
@@ -383,7 +451,7 @@ async fn streamed_parallel(
     for (i, &(start, _end)) in ranges.iter().enumerate() {
         let guard = chunk_data[i].lock().await;
         let chunk = guard.as_ref().context("chunk not fetched")?;
-        file.seek(std::io::SeekFrom::Start(start - resume_from))?;
+        file.seek(std::io::SeekFrom::Start(start))?;
         std::io::Write::write_all(&mut file, chunk)?;
     }
     drop(file);

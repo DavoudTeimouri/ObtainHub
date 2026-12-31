@@ -442,6 +442,7 @@ pub(crate) async fn install_release(
                 quiet,
                 overall_timeout_secs: None,
                 parallel_chunks: 4,
+                expected_checksum: None,
             },
             config,
         )

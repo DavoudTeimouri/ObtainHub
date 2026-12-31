@@ -83,7 +83,7 @@ pub async fn auth_middleware(
     // ponytail: guard scoped to a block — holding a std MutexGuard across
     // .await would make the middleware future !Send and break FromFn.
     if let Some(token) = token {
-        let valid = { state.sessions.lock().unwrap().contains(token) };
+        let valid = state.sessions.lock().await.contains(token);
         if valid {
             return Ok(next.run(request).await);
         }

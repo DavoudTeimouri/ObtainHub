@@ -20,7 +20,7 @@
 - `ohub search` auto-paginates up to `--limit` (stops at GitHub's 1000-result
   cap); `--dry-run` now prints the query URL.
 - CLI smoke tests in `tests/cli.rs` (assert_cmd: version/help/completions/
-  search --dry-run). 53 unit + 4 integration tests green.
+  search --dry-run). 65 unit + 4 integration tests green.
 - README documents the auth surface, download sandboxing, fish completions.
 
 ## Already existed (verified, no work needed)

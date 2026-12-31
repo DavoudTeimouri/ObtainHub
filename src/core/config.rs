@@ -270,6 +270,22 @@ impl ConfigManager {
         if !config.install_dir.is_absolute() {
             config.install_dir = std::env::current_dir().unwrap_or_default().join(config.install_dir.clone());
         }
+        // Clamp HTTP retry settings to sane bounds.
+        if config.http_retries > 10 {
+            config.http_retries = 10;
+        }
+        if config.http_retry_delay_ms == 0 {
+            config.http_retry_delay_ms = 1000;
+        }
+        if config.http_retry_delay_ms > 300_000 {
+            config.http_retry_delay_ms = 300_000;
+        }
+        if config.http_retry_backoff < 1.0 {
+            config.http_retry_backoff = 1.0;
+        }
+        if config.http_retry_backoff > 10.0 {
+            config.http_retry_backoff = 10.0;
+        }
         if !config.download_dir.is_absolute() {
             config.download_dir = std::env::current_dir().unwrap_or_default().join(config.download_dir.clone());
         }

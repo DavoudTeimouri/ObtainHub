@@ -58,7 +58,7 @@ fn rate_limit_wait_seconds(resp: &minreq::Response) -> Option<u64> {
 
 /// Execute a GitHub API request with 429 rate limit handling.
 /// Retries on 429 respecting Retry-After / X-RateLimit-Reset headers.
-pub fn github_get_with_retry(url: &str, token: Option<&str>) -> Result<minreq::Response> {
+pub async fn github_get_with_retry(url: &str, token: Option<&str>) -> Result<minreq::Response> {
     let mut rate_limit_retries = 0u32;
 
     loop {
@@ -82,7 +82,7 @@ pub fn github_get_with_retry(url: &str, token: Option<&str>) -> Result<minreq::R
                     "GitHub API rate limited (429) for {url} — waiting {}s (retry {}/{})",
                     wait_secs, rate_limit_retries, RATE_LIMIT_MAX_RETRIES
                 );
-                std::thread::sleep(Duration::from_secs(wait_secs));
+                tokio::time::sleep(Duration::from_secs(wait_secs)).await;
                 continue;
             }
             let backoff = 1000_u64 * 2_u64.pow(rate_limit_retries - 1);
@@ -91,7 +91,7 @@ pub fn github_get_with_retry(url: &str, token: Option<&str>) -> Result<minreq::R
                 "GitHub API rate limited (429) for {url} — no Retry-After header, backing off {}ms (retry {}/{})",
                 backoff, rate_limit_retries, RATE_LIMIT_MAX_RETRIES
             );
-            std::thread::sleep(Duration::from_millis(backoff));
+            tokio::time::sleep(Duration::from_millis(backoff)).await;
             continue;
         }
 
@@ -288,7 +288,7 @@ impl GitHubRegistry {
     ) -> Result<RegistryRelease> {
         let repo = Self::get_repo_from_package(package_name);
         let url = format!("https://api.github.com/repos/{}/releases/latest", repo);
-        let resp = github_get_with_retry(&url, token)?;
+        let resp = github_get_with_retry(&url, token).await?;
         let mut release: RegistryRelease = resp.json()?;
 
         // Look for an obtainhub-deps.json manifest asset that lists
@@ -298,7 +298,7 @@ impl GitHubRegistry {
             .iter()
             .find(|a| a.name == "obtainhub-deps.json")
         {
-            if let Ok(dep_resp) = github_get_with_retry(&dep_asset.browser_download_url, token) {
+            if let Ok(dep_resp) = github_get_with_retry(&dep_asset.browser_download_url, token).await {
                 if dep_resp.status_code == 200 {
                     if let Ok(deps) = dep_resp.json::<Vec<String>>() {
                         release.dependencies = deps;
@@ -318,7 +318,7 @@ impl GitHubRegistry {
     ) -> Result<RegistryRelease> {
         let repo = Self::get_repo_from_package(package_name);
         let url = format!("https://api.github.com/repos/{}/releases/tags/{}", repo, tag);
-        let resp = github_get_with_retry(&url, token)?;
+        let resp = github_get_with_retry(&url, token).await?;
         let release: RegistryRelease = resp.json()?;
         Ok(release)
     }
@@ -333,7 +333,7 @@ impl GitHubRegistry {
     ) -> Result<RegistryRelease> {
         let repo = Self::get_repo_from_package(package_name);
         let url = format!("https://api.github.com/repos/{}/releases", repo);
-        let resp = github_get_with_retry(&url, token)?;
+        let resp = github_get_with_retry(&url, token).await?;
         let releases: Vec<RegistryRelease> = resp.json()?;
         releases
             .into_iter()
@@ -386,6 +386,7 @@ impl GitHubRegistry {
                 quiet: false,
                 overall_timeout_secs: None,
                 parallel_chunks: 4,
+                expected_checksum: None,
             },
             config,
         )
@@ -402,7 +403,7 @@ pub async fn fetch_latest_release_optional(
     token: Option<&str>,
 ) -> Result<Option<RegistryRelease>> {
     let url = format!("https://api.github.com/repos/{}/releases/latest", repo);
-    let resp = github_get_with_retry(&url, token)?;
+    let resp = github_get_with_retry(&url, token).await?;
 
     if resp.status_code == 404 {
         return Ok(None);
@@ -677,6 +678,7 @@ impl CratesIoRegistry {
                 quiet: false,
                 overall_timeout_secs: None,
                 parallel_chunks: 4,
+                expected_checksum: None,
             },
             config,
         )
@@ -753,6 +755,7 @@ impl GenericHttpRegistry {
                 quiet: false,
                 overall_timeout_secs: None,
                 parallel_chunks: 4,
+                expected_checksum: None,
             },
             config,
         )

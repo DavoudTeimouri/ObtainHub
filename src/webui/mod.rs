@@ -27,7 +27,7 @@ pub struct AppState {
     /// Live download jobs, shared with the download handlers.
     pub downloads: downloads::DownloadRegistry,
     /// Session tokens issued by POST /auth/login (Windows admin sign-in).
-    pub sessions: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    pub sessions: std::sync::Arc<tokio::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 /// Embedded static file content (compiled into the binary).
@@ -121,7 +121,7 @@ pub async fn run_webui(
         state_manager: Arc::new(Mutex::new(state_manager)),
         auth_enabled,
         downloads: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
-        sessions: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
+        sessions: Arc::new(tokio::sync::Mutex::new(std::collections::HashSet::new())),
     });
 
     // Write PID file so `ohub self-update` can stop the WebUI before updating.

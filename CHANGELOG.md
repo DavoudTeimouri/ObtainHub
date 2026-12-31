@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc7] - 2026-12-31
+### Fixed
+- Download: `expected_checksum` field on `Download` so callers can pass expected SHA-256 for resume verification (src/core/download.rs)
+- Download: resume offset corruption — `file.seek(SeekFrom::Start(start - resume_from))` → `file.seek(SeekFrom::Start(start))` (src/core/download.rs)
+- Download: checksum verification when `resume_from >= total` and `expected_checksum` set, before rename (src/core/download.rs)
+- Download: `streamed_parallel` per-chunk retry with exponential backoff instead of immediate `Err` on chunk failure (src/core/download.rs)
+- Download: `streamed_parallel` honors `bandwidth_limit` per chunk (src/core/download.rs)
+- Download: `streamed_parallel` checks `overall_timeout_secs` inside every chunk retry iteration (src/core/download.rs)
+- Registries: `github_get_with_retry` changed from `fn` to `async fn`; `thread::sleep` → `tokio::time::sleep` so executor isn't blocked during 429 backoffs (src/core/registries.rs)
+- Check: `check_self_update` failure no longer aborts `ohub check`; error logged with `eprintln!` instead of `?` (src/commands/check.rs)
+- Config: `sanitize()` clamps `http_retries`, `http_retry_delay_ms`, `http_retry_backoff` to sane bounds (src/core/config.rs)
+- Self-update: duplicate `User-Agent` header removed; wrong variable `req` → `resp` in release fetch (src/commands/self_update.rs)
+- WebUI: `put_config` TOCTOU race — config lock held across mutate + save so concurrent requests can't overwrite changes (src/webui/routes.rs)
+- WebUI: `install_app` overall download timeout set from `config.timeout_seconds` instead of `None` (src/webui/routes.rs)
+- WebUI: sessions mutex changed from `std::sync::Mutex` to `tokio::sync::Mutex` to avoid blocking the async runtime (src/webui/mod.rs)
+- WebUI: `issue_session` made `async` and `sessions.lock().await` used instead of `.unwrap()` (src/webui/routes.rs)
+- Docs: AGENTS.md/PLAN.md/PROJECT.md stale test counts and version references updated to v3.0.73-rc6
+
 ## [v3.0.73-rc6] - 2026-12-30
 ### Fixed
 - WebUI buttons not responding — all `<button>` elements now use `type="button"` to prevent accidental form submission (default `submit` type triggered page reloads instead of JS handlers)

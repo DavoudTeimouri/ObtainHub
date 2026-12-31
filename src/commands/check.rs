@@ -133,7 +133,12 @@ pub async fn execute(args: CheckArgs, config: &ConfigManager, state: &mut StateM
         if !args.quiet {
             println!("Checking ObtainHub self-update...");
         }
-        check_self_update(config, state, args.quiet, &retry_config).await?;
+        // Self-update check failures must not abort the whole `ohub check`.
+    if let Err(e) = check_self_update(config, state, args.quiet, &retry_config).await {
+        if !args.quiet {
+            eprintln!("Self-update check failed: {e}");
+        }
+    }
     }
 
     let mut outdated = Vec::new();
