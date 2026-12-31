@@ -485,7 +485,9 @@ pub async fn candidates(
 pub async fn delete_app(
     State(app_state): State<std::sync::Arc<crate::webui::AppState>>,
     axum::extract::Path(repo): axum::extract::Path<String>,
+    axum::extract::Query<purge_opt>: Option<axum::extract::Query<PurgeOpt>>,
 ) -> impl IntoResponse {
+    let purge = purge_opt.map(|q| q.purge).unwrap_or(false);
     // Catch-all path includes a leading '/', strip it.
     let repo = repo.strip_prefix('/').unwrap_or(&repo);
     let mut state_manager = app_state.state_manager.lock().await;
@@ -497,6 +499,14 @@ pub async fn delete_app(
         }))).into_response();
     }
 
+    if purge {
+        // Also remove downloaded asset files for this repo from the download folder.
+        let config = app_state.config_manager.lock().await;
+        let download_dir = config.get().download_dir.clone();
+        drop(config);
+        let _ = purge_repo_downloads(&download_dir, repo);
+    }
+
     if let Err(e) = state_manager.save() {
         return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({
             "error": format!("Failed to save state: {e}")
@@ -504,6 +514,31 @@ pub async fn delete_app(
     }
 
     (StatusCode::OK, Json(serde_json::json!({"status": "removed", "repo": repo}))).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct PurgeOpt {
+    pub purge: bool,
+}
+
+/// Remove downloaded files from `download_dir` whose name contains `repo`.
+/// Best-effort: ignores missing dirs and individual file-delete errors.
+fn purge_repo_downloads(download_dir: &std::path::Path, repo: &str) {
+    let repo_slug = repo.replace('/', "_");
+    if !download_dir.exists() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(download_dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.contains(&repo_slug) || name.contains(repo.split('/').next_back().unwrap_or(repo)) {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+        }
+    }
 }
 
 /// Add a manifest source. Requires auth when --auth is set.
@@ -1529,6 +1564,7 @@ pub async fn update_app(
     let state_manager = app_state.state_manager.clone();
     let config_manager = app_state.config_manager.clone();
     let install_dir_clone = install_dir.clone();
+    let download_dir_clone = download_dir.clone();
 
     tokio::spawn(async move {
         // --- Download phase ---
@@ -1724,6 +1760,9 @@ pub async fn update_app(
         match result {
             Ok(()) => {
                 update_job_status(&downloads_clone, &job_id_clone, "completed", None);
+                // Purge old duplicate download assets so the download folder
+                // doesn't grow unboundedly across repeated updates.
+                let _ = crate::commands::update::cleanup_download_folder(&download_dir_clone);
             }
             Err(e) => {
                 update_job_status(&downloads_clone, &job_id_clone, "error", Some(format!("{e:#}")));

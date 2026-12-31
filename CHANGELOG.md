@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc10] - 2026-12-31
+### Fixed
+- WebUI: Update/Uninstall/Remove buttons disabled due to `noToken` checking GitHub token instead of WebUI session token — Update button now works without GitHub token configured (src/webui/static/app.js)
+- WebUI: "Check for updates" / update now completes instead of leaving apps downloaded-but-uninstalled (src/webui/static/app.js)
+- WebUI update: old duplicate download assets purged after successful update via `cleanup_download_folder()` (src/webui/routes.rs, src/commands/update.rs)
+- WebUI: Remove app now deletes downloaded assets (`purge=true` on DELETE /apps/{repo}); Uninstall uses `purge: true` (src/webui/routes.rs, src/webui/static/app.js)
+
 ## [v3.0.73-rc9] - 2026-12-31
 ### Fixed
 - WebUI: JS syntax error in app.js (`let` declarations inside string concatenation) prevented the entire script from parsing — `window.app` was never set, no event listeners attached, all buttons non-functional (src/webui/static/app.js)

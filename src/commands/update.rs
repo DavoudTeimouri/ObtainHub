@@ -919,7 +919,7 @@ fn extract_zip_to_folder(zip_path: &Path, dest_dir: &Path) -> Result<()> {
 /// Cleanup download folder: for each base filename, keep only the latest
 /// versioned file, remove older duplicates. Prevents download folder from
 /// growing unboundedly across repeated updates.
-fn cleanup_download_folder(download_dir: &std::path::Path) -> Result<()> {
+pub(crate) fn cleanup_download_folder(download_dir: &std::path::Path) -> Result<()> {
     if !download_dir.exists() {
         return Ok(());
     }

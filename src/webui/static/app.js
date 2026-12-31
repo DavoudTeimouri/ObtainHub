@@ -675,7 +675,6 @@ class ObtainHubUI {
         let progressHtml = '';
         let btnsDisabled = '';
         let rowStatus = app.status || 'unknown';
-        const noToken = !this.config?.has_token;
         const alreadyCurrent = app.update_available === false || !app.latest_version;
         if (updating) {
           progressHtml = '<br><span class="update-progress">Updating: ' + updating.status + '</span>';
@@ -683,9 +682,9 @@ class ObtainHubUI {
           rowStatus = 'updating';
         }
         let checkDisabled = btnsDisabled;
-        let updateDisabled = btnsDisabled || (noToken ? ' disabled' : '') || (alreadyCurrent ? ' disabled' : '');
-        let uninstallDisabled = btnsDisabled || (noToken ? ' disabled' : '');
-        let removeDisabled = btnsDisabled || (noToken ? ' disabled' : '');
+        let updateDisabled = btnsDisabled || (alreadyCurrent ? ' disabled' : '');
+        let uninstallDisabled = btnsDisabled;
+        let removeDisabled = btnsDisabled;
         tr.innerHTML =
           '<td><code>' + repo + '</code></td>' +
           '<td>' + this.escapeHtml(app.name) + '</td>' +
@@ -1126,7 +1125,7 @@ class ObtainHubUI {
     if (!(await this.requireToken())) return;
     if (!confirm('Uninstall "' + repo + '"? (stays managed)')) return;
     try {
-      await this.api('/apps/uninstall', { method: 'POST', body: { repo: repo, purge: false, interactive: true } });
+      await this.api('/apps/uninstall', { method: 'POST', body: { repo: repo, purge: true, interactive: true } });
       this.showToast('Uninstalled: ' + repo, 'success');
       this.loadApps();
     } catch (err) {
@@ -1136,10 +1135,10 @@ class ObtainHubUI {
 
   async removeApp(repo) {
     if (!(await this.requireToken())) return;
-    if (!confirm('Remove "' + repo + '" from management?')) return;
+    if (!confirm('Remove "' + repo + '" from management and delete downloaded assets?')) return;
     try {
-      await this.api('/apps/' + encodeURIComponent(repo), { method: 'DELETE' });
-      this.showToast('App removed: ' + repo, 'success');
+      await this.api('/apps/' + encodeURIComponent(repo) + '?purge=true', { method: 'DELETE' });
+      this.showToast('App removed and assets purged: ' + repo, 'success');
       this.loadApps();
     } catch (err) {
       this.showToast('Failed to remove app: ' + err.message, 'error');
@@ -1198,7 +1197,7 @@ class ObtainHubUI {
     await this.runAppAction('updateForm', '/apps/update', 'POST', 'Update complete');
   }
   async uninstallAppForm() { await this.runAppAction('uninstallForm', '/apps/uninstall', 'POST', 'Uninstalled'); }
-  async removeAppForm() { await this.runAppAction('removeForm', '/apps/' + encodeURIComponent(document.getElementById('removeRepo').value.trim()), 'DELETE', 'Removed from management'); }
+  async removeAppForm() { await this.runAppAction('removeForm', '/apps/' + encodeURIComponent(document.getElementById('removeRepo').value.trim()) + '?purge=true', 'DELETE', 'Removed from management and assets purged'); }
   async addAppForm() {
     const addType = document.getElementById('addType').value;
     const addRepo = document.getElementById('addRepo').value.trim();
