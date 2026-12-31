@@ -79,8 +79,8 @@ class ObtainHubUI {
     document.body.classList.toggle('locked', locked);
     const hint = document.getElementById('signinHint');
     if (hint) hint.style.display = locked ? 'block' : 'none';
-    // Disable mutating form buttons and all per-app action buttons when locked
-    document.querySelectorAll('main .page button[type="submit"], main .page .btn-primary, main .page .btn-danger, main .page .action-btn')
+    // Disable mutating form buttons and per-app action buttons when locked
+    document.querySelectorAll('main .page button[type="submit"], main .page .action-btn')
       .forEach(el => { el.disabled = locked; });
   }
 

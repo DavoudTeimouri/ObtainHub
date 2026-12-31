@@ -87,14 +87,14 @@
       <div class="sidebar-footer">
         <div class="footer-row-top">
           <div class="footer-actions">
-            <button class="btn btn-ghost btn-sm" id="refreshBtn" title="Refresh current page" data-label="Refresh">
+            <button type="button" class="btn btn-ghost btn-sm" id="refreshBtn" title="Refresh current page" data-label="Refresh">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="23 4 23 10 17 10"/>
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
               </svg>
               <span>Refresh</span>
             </button>
-            <button class="btn btn-secondary btn-sm" id="loginBtn" data-label="Login">Login</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="loginBtn" data-label="Login">Login</button>
           </div>
           <div class="auth-status" id="authStatus">
             <span class="status-dot" id="statusDot"></span>
@@ -112,7 +112,7 @@
     </aside>
 
     <header class="header" id="header">
-      <button class="menu-toggle" id="menuToggle" aria-label="Toggle menu">
+      <button type="button" class="menu-toggle" id="menuToggle" aria-label="Toggle menu">
         <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <line x1="3" y1="12" x2="21" y2="12"/>
           <line x1="3" y1="6" x2="21" y2="6"/>
@@ -197,8 +197,8 @@
             <h3>Managed Applications</h3>
             <div class="header-actions">
               <input type="search" id="appsFilter" class="filter-input" placeholder="Filter apps..." autocomplete="off">
-              <button class="btn btn-secondary btn-sm" id="checkAllBtn">Check All Updates</button>
-              <button class="btn btn-primary btn-sm" id="refreshAppsBtn">Refresh</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="checkAllBtn">Check All Updates</button>
+              <button type="button" class="btn btn-primary btn-sm" id="refreshAppsBtn">Refresh</button>
             </div>
           </div>
           <div class="table-wrapper">
@@ -225,7 +225,7 @@
             <div class="notice-content">
               <span class="notice-icon">⟳</span>
               <span class="notice-text" id="activeUpdatesText"></span>
-              <button class="notice-close" onclick="document.getElementById('activeUpdatesNotice').style.display='none';" title="Dismiss">&times;</button>
+              <button type="button" class="notice-close" onclick="document.getElementById('activeUpdatesNotice').style.display='none';" title="Dismiss">&times;</button>
             </div>
           </div>
         </div>
@@ -342,8 +342,8 @@
           </div>
           <div class="form-actions">
             <input type="search" id="candidatesFilter" class="filter-input" placeholder="Filter detected apps..." autocomplete="off">
-            <button class="btn btn-primary" id="candidatesBtn">Scan for Installed Apps</button>
-            <button class="btn btn-secondary" id="clearCandidatesResult">Clear</button>
+            <button type="button" class="btn btn-primary" id="candidatesBtn">Scan for Installed Apps</button>
+            <button type="button" class="btn btn-secondary" id="clearCandidatesResult">Clear</button>
             <div class="vendor-exclusion hidden" id="vendorExclusionWrap">
               <label class="vendor-label">Exclude vendors:</label>
               <div class="vendor-list" id="vendorList"></div>
@@ -414,7 +414,7 @@
         <div class="card">
           <div class="card-header">
             <h3>Repositories (Sources)</h3>
-            <button class="btn btn-primary btn-sm" id="showSourceForm">Add Source</button>
+            <button type="button" class="btn btn-primary btn-sm" id="showSourceForm">Add Source</button>
           </div>
           <form class="download-form hidden" id="sourceForm">
             <div class="form-row">
@@ -459,7 +459,7 @@
         <div class="card">
           <div class="card-header">
             <h3>Start New Download</h3>
-            <button class="btn btn-primary" id="showDownloadForm">Add Download</button>
+            <button type="button" class="btn btn-primary" id="showDownloadForm">Add Download</button>
           </div>
           <form class="download-form hidden" id="downloadForm">
             <div class="form-row">
@@ -569,7 +569,7 @@
           </div>
         </div>
         <div class="config-actions">
-          <button class="btn btn-primary" id="configSaveBtn">Save All Changes</button>
+          <button type="button" class="btn btn-primary" id="configSaveBtn">Save All Changes</button>
         </div>
       </section>
 
@@ -581,14 +581,14 @@
 
         <!-- Help sub-tabs -->
         <div class="help-tabs" id="helpTabs">
-          <button class="help-tab active" data-help-tab="getting-started" onclick="app.showHelpTab('getting-started', this)">Getting Started</button>
-          <button class="help-tab" data-help-tab="apps" onclick="app.showHelpTab('apps', this)">Apps Page</button>
-          <button class="help-tab" data-help-tab="config" onclick="app.showHelpTab('config', this)">Config Page</button>
-          <button class="help-tab" data-help-tab="downloads" onclick="app.showHelpTab('downloads', this)">Downloads Page</button>
-          <button class="help-tab" data-help-tab="auth" onclick="app.showHelpTab('auth', this)">Authentication</button>
-          <button class="help-tab" data-help-tab="doctor" onclick="app.showHelpTab('doctor', this)">Doctor / State / Logs</button>
-          <button class="help-tab" data-help-tab="cli" onclick="app.showHelpTab('cli', this)">CLI Reference</button>
-          <button class="help-tab" data-help-tab="troubleshooting" onclick="app.showHelpTab('troubleshooting', this)">Troubleshooting</button>
+          <button type="button" class="help-tab active" data-help-tab="getting-started" onclick="app.showHelpTab('getting-started', this)">Getting Started</button>
+          <button type="button" class="help-tab" data-help-tab="apps" onclick="app.showHelpTab('apps', this)">Apps Page</button>
+          <button type="button" class="help-tab" data-help-tab="config" onclick="app.showHelpTab('config', this)">Config Page</button>
+          <button type="button" class="help-tab" data-help-tab="downloads" onclick="app.showHelpTab('downloads', this)">Downloads Page</button>
+          <button type="button" class="help-tab" data-help-tab="auth" onclick="app.showHelpTab('auth', this)">Authentication</button>
+          <button type="button" class="help-tab" data-help-tab="doctor" onclick="app.showHelpTab('doctor', this)">Doctor / State / Logs</button>
+          <button type="button" class="help-tab" data-help-tab="cli" onclick="app.showHelpTab('cli', this)">CLI Reference</button>
+          <button type="button" class="help-tab" data-help-tab="troubleshooting" onclick="app.showHelpTab('troubleshooting', this)">Troubleshooting</button>
         </div>
 
         <!-- Page: Getting Started -->
@@ -778,7 +778,7 @@
         <div class="card">
           <div class="card-header"><h3>Doctor</h3></div>
           <div class="form-actions">
-            <button class="btn btn-primary" id="doctorBtn">Run Diagnosis</button>
+            <button type="button" class="btn btn-primary" id="doctorBtn">Run Diagnosis</button>
           </div>
           <div class="table-wrapper hidden" id="doctorResultWrap">
             <div class="card-header"><h3>Result</h3></div>
@@ -795,7 +795,7 @@
         <div class="card">
           <div class="card-header"><h3>State Export</h3></div>
           <div class="form-actions">
-            <button class="btn btn-primary" id="stateBtn">Export State</button>
+            <button type="button" class="btn btn-primary" id="stateBtn">Export State</button>
           </div>
           <div class="table-wrapper hidden" id="stateResultWrap">
             <div class="card-header"><h3>Result</h3></div>
@@ -812,7 +812,7 @@
         <div class="card">
           <div class="card-header"><h3>Schedule Log</h3></div>
           <div class="form-actions">
-            <button class="btn btn-primary" id="logsBtn">Refresh Log</button>
+            <button type="button" class="btn btn-primary" id="logsBtn">Refresh Log</button>
           </div>
           <div class="table-wrapper hidden" id="logsResultWrap">
             <div class="card-header"><h3>Log</h3></div>
@@ -863,7 +863,7 @@
     <div class="modal-content">
       <div class="modal-header">
         <span class="modal-title">Add to management</span>
-        <button class="modal-close" id="pickClose" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close" id="pickClose" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <p class="page-subtitle">Choose a GitHub repository for <strong id="pickAppName"></strong>, or search for one:</p>
@@ -890,7 +890,7 @@
           </svg>
           <span class="modal-title">Sign in to ObtainHub</span>
         </div>
-        <button class="modal-close" id="modalClose" aria-label="Close">&times;</button>
+        <button type="button" class="modal-close" id="modalClose" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <p>Sign in with a <strong>Windows admin account</strong> on this machine. The WebUI validates the credentials locally and issues a session token.</p>
@@ -931,8 +931,8 @@
     	<div class="modal-backdrop"></div>
     	<div class="modal-content" style="max-width: 560px;">
     		<div class="modal-header">
-    			<span class="modal-title" id="assetPickTitle">Select asset</span>
-    			<button class="modal-close" id="assetPickCancel" aria-label="Close">&times;</button>
+    						<span class="modal-title" id="assetPickTitle">Select asset</span>
+    						<button type="button" class="modal-close" id="assetPickCancel" aria-label="Close">&times;</button>
     		</div>
     		<div class="modal-body">
     			<div id="assetPickList"></div>
@@ -952,7 +952,7 @@
     <div class="status-bar" id="statusBar" style="display:none;">
       <span class="status-label" id="statusLabel">Working&hellip;</span>
       <span class="status-detail" id="statusDetail"></span>
-      <button class="status-close" id="statusClose">&times;</button>
+      <button type="button" class="status-close" id="statusClose">&times;</button>
     </div>
 
   <script src="/static/app.js?v=3.0.73"></script>
