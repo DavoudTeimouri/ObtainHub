@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v3.0.73-rc9] - 2026-12-31
+### Fixed
+- WebUI: JS syntax error in app.js (`let` declarations inside string concatenation) prevented the entire script from parsing — `window.app` was never set, no event listeners attached, all buttons non-functional (src/webui/static/app.js)
+- WebUI: CSS `.locked` selector no longer includes `.btn-primary`/`.btn-danger` — aligns with narrowed JS `applyLock()` scope so read-only buttons stay visually enabled when locked (src/webui/static/style.css)
+
 ## [v3.0.73-rc8] - 2026-12-31
 ### Fixed
 - WebUI: `applyLock()` no longer disables read-only `.btn-primary`/`.btn-danger` buttons (Doctor, State Export, Logs, Config Save) — scope narrowed to `button[type="submit"]` and `.action-btn` only (src/webui/static/app.js)
