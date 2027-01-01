@@ -7,7 +7,7 @@ file disagree, the code is the bug.
 **Start at `AGENTS.md`** — it is the entry point and points here.
 This file also owns the **changelog template** (§0).
 
-Last verified against: `main` @ `06e9759` (v3.0.73-rc6).
+Last verified against: `main` @ `06a1533` (v3.0.73-rc10).
 
 ---
 

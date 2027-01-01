@@ -485,9 +485,9 @@ pub async fn candidates(
 pub async fn delete_app(
     State(app_state): State<std::sync::Arc<crate::webui::AppState>>,
     axum::extract::Path(repo): axum::extract::Path<String>,
-    axum::extract::Query<purge_opt>: Option<axum::extract::Query<PurgeOpt>>,
+    axum::extract::Query(purge_opt): axum::extract::Query<PurgeOpt>,
 ) -> impl IntoResponse {
-    let purge = purge_opt.map(|q| q.purge).unwrap_or(false);
+    let purge = purge_opt.purge;
     // Catch-all path includes a leading '/', strip it.
     let repo = repo.strip_prefix('/').unwrap_or(&repo);
     let mut state_manager = app_state.state_manager.lock().await;
@@ -504,7 +504,7 @@ pub async fn delete_app(
         let config = app_state.config_manager.lock().await;
         let download_dir = config.get().download_dir.clone();
         drop(config);
-        let _ = purge_repo_downloads(&download_dir, repo);
+        purge_repo_downloads(&download_dir, repo);
     }
 
     if let Err(e) = state_manager.save() {
@@ -518,13 +518,17 @@ pub async fn delete_app(
 
 #[derive(Deserialize)]
 pub struct PurgeOpt {
+    #[serde(default)]
     pub purge: bool,
 }
 
-/// Remove downloaded files from `download_dir` whose name contains `repo`.
+/// Remove downloaded files from `download_dir` whose name starts with the
+/// repo-derived slug or short name. Uses `starts_with` (not `contains`) so
+/// unrelated files like `my-repo-tool.exe` are not accidentally deleted.
 /// Best-effort: ignores missing dirs and individual file-delete errors.
 fn purge_repo_downloads(download_dir: &std::path::Path, repo: &str) {
     let repo_slug = repo.replace('/', "_");
+    let short_name = repo.split('/').next_back().unwrap_or(repo);
     if !download_dir.exists() {
         return;
     }
@@ -533,7 +537,7 @@ fn purge_repo_downloads(download_dir: &std::path::Path, repo: &str) {
         let path = entry.path();
         if path.is_file() {
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name.contains(&repo_slug) || name.contains(repo.split('/').next_back().unwrap_or(repo)) {
+                if name.starts_with(&repo_slug) || name.starts_with(short_name) {
                     let _ = std::fs::remove_file(&path);
                 }
             }
@@ -2311,4 +2315,50 @@ pub async fn cleanup(
             "messages": messages,
         })),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn purge_repo_downloads_matches_prefix_not_substring() {
+        let dir = tempfile::tempdir().unwrap();
+
+        // Files that should be purged for repo "owner/repo"
+        fs::write(dir.path().join("owner_repo-1.0.0.exe"), b"data").unwrap();
+        fs::write(dir.path().join("repo-setup.msi"), b"data").unwrap();
+
+        // Files that should NOT be purged (substring match only)
+        fs::write(dir.path().join("my-repo-tool.exe"), b"data").unwrap();
+        fs::write(dir.path().join("otherapp-2.0.zip"), b"data").unwrap();
+
+        purge_repo_downloads(dir.path(), "owner/repo");
+
+        assert!(!dir.path().join("owner_repo-1.0.0.exe").exists(), "slug-prefixed file should be purged");
+        assert!(!dir.path().join("repo-setup.msi").exists(), "short-name-prefixed file should be purged");
+        assert!(dir.path().join("my-repo-tool.exe").exists(), "substring-only match should NOT be purged");
+        assert!(dir.path().join("otherapp-2.0.zip").exists(), "unrelated file should NOT be purged");
+    }
+
+    #[test]
+    fn purge_repo_downloads_ignores_missing_dir() {
+        let path = std::path::Path::new("/tmp/obtainhub-nonexistent-download-dir-12345");
+        // Should not panic or error
+        purge_repo_downloads(path, "owner/repo");
+    }
+
+    #[test]
+    fn purge_repo_downloads_handles_single_segment_repo() {
+        let dir = tempfile::tempdir().unwrap();
+
+        fs::write(dir.path().join("myapp-1.0.exe"), b"data").unwrap();
+        fs::write(dir.path().join("myapp-tools.zip"), b"data").unwrap();
+
+        purge_repo_downloads(dir.path(), "myapp");
+
+        assert!(!dir.path().join("myapp-1.0.exe").exists(), "exact short-name match should be purged");
+        assert!(!dir.path().join("myapp-tools.zip").exists(), "short-name prefix match should be purged");
+    }
 }

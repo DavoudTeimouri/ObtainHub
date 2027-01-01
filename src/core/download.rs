@@ -120,7 +120,7 @@ pub async fn to_file(d: &Download<'_>, config: &ConfigManager) -> Result<()> {
         // Already complete - verify checksum if one was provided, then rename.
         if let Some(expected) = &d.expected_checksum {
             let actual = std::fs::read(&part_path)
-                .and_then(|bytes| Ok(crate::core::assets::calculate_sha256_bytes(&bytes)))?;
+                .map(|bytes| crate::core::assets::calculate_sha256_bytes(&bytes))?;
             if !expected.eq_ignore_ascii_case(&actual) {
                 anyhow::bail!(
                     "Checksum mismatch for part file: expected {}, got {}",
